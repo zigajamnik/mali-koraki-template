@@ -1,0 +1,57 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+ function google(){return request.auth!=null && request.auth.token.firebase.sign_in_provider=='google.com' && request.auth.token.email_verified==true;}
+ function email(){return request.auth.token.email.lower();}
+ function me(){return get(/databases/$(database)/documents/allowedUsers/$(email())).data;}
+ function active(){return google() && me().active==true;}
+ function admin(){return active() && me().role=='Administrator';}
+ function member(c){return active() && (admin() || c in me().children);}
+ function edit(c){return member(c) && me().role=='Urednik';}
+ function incoming(){return request.resource.data;}
+ match /allowedUsers/{id}{
+ allow get: if (google() && id==email()) || admin();
+ allow list: if admin();
+ allow delete: if admin() && id!=email();
+ allow create,update: if admin() && id!=email() && incoming().keys().hasOnly(['role','name','relation','children','active','updated']) && incoming().role in ['Administrator','Urednik','Bralec'] && incoming().children is list && incoming().active is bool && incoming().name is string;
+ }
+ match /preferences/{uid} {
+ allow get: if active() && uid==request.auth.uid;
+ allow create,update: if active() && uid==request.auth.uid
+ && incoming().keys().hasOnly(['theme','mode','idle','advanced','preferred','updated'])
+ && incoming().theme in ['Sistem','Svetla','Temna'] && incoming().mode in ['Mesec','Teden','Dan','Seznam']
+ && incoming().idle in ['5','15','30','60'] && incoming().advanced is bool
+ && incoming().preferred is string && incoming().preferred.size()<128;
+ }
+ match /settings/main {
+ allow read: if active();
+ allow write: if admin() && incoming().keys().hasOnly(['categories','max','updated']) && incoming().categories is list && incoming().max is int && incoming().max>=0 && incoming().max<=250000;
+ }
+ match /children/{c}{
+ allow get: if member(c);
+ allow delete: if admin() && resource.data.get('deleting',false)==true;
+ allow update: if admin() && incoming().diff(resource.data).affectedKeys().hasOnly(['deleting']) && incoming().deleting==true;
+ function writable(){return get(/databases/$(database)/documents/children/$(c)).data.get('deleting',false)==false;}
+ allow list: if admin();
+ allow create,update: if admin() && (resource==null || resource.data.get('deleting',false)==false) && incoming().keys().hasOnly(['name','year','description','updated','avatar']) && (!('avatar' in incoming()) || (incoming().avatar is bytes && incoming().avatar.size()<=32000 && incoming().avatar.size()>0 && incoming().avatar.size()<=getAfter(/databases/$(database)/documents/settings/main).data.max)) && incoming().name is string && incoming().name.size()>0;
+ match /items/{i}{
+ function photo(d,n){return d.photos.size()<=n || (d.photos[n].id is string && d.photos[n].id.matches('[a-zA-Z0-9_-]+') && d.photos[n].size is int && d.photos[n].size<=250000 && d.photos[n].mime=='image/webp');}
+ function valid(d){return d.keys().hasOnly(['kind','date','title','category','time','minutes','mood','details','notes','response','good','hard','next','parent','end','progress','status','author','uid','created','history','photos','updated'])
+ && d.kind in ['Cilj','Zapis','Komentar','Načrt'] && d.title is string && d.title.size()>0 && d.title.size()<2000 && d.date is string && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.category is string && (d.kind=='Komentar'||d.category.size()>0)
+ && d.minutes is int && d.minutes>=0 && d.progress is int && d.progress>=0 && d.progress<=100 && d.history is list && d.photos is list && d.photos.size()<=5 && photo(d,0) && photo(d,1) && photo(d,2) && photo(d,3) && photo(d,4) && d.details is string && d.notes is string && d.response is string && d.good is string && d.hard is string && d.next is string && d.status is string && d.mood is string && d.end is string && d.created is string && d.updated==request.time && d.parent is string && d.time is string && d.author is string && d.uid is string;}
+ function mine(d){return edit(c) && d.uid==request.auth.uid && d.kind!='Cilj';}
+ allow read: if member(c);
+ allow create: if writable() && valid(incoming()) && (admin() || (mine(incoming()) && incoming().author==me().name));
+ allow update: if writable() && valid(incoming()) && (admin() || (mine(resource.data) && mine(incoming()) && incoming().author==resource.data.author && incoming().created==resource.data.created && (incoming().kind==resource.data.kind || (resource.data.kind=='Načrt' && incoming().kind=='Zapis'))));
+ allow delete: if admin() || mine(resource.data);
+ match /images/{p}{
+ function parent(){return getAfter(/databases/$(database)/documents/children/$(c)/items/$(i)).data;}
+ allow read: if admin() || member(c) && exists(/databases/$(database)/documents/children/$(c)/items/$(i));
+ function linked(d,n){return d.photos.size()>n && d.photos[n].id==p && d.photos[n].size==incoming().data.size();}
+ allow create: if writable() && (admin() || mine(parent())) && parent().kind=='Zapis' && incoming().keys().hasOnly(['data','updated']) && incoming().data is bytes && (linked(parent(),0)||linked(parent(),1)||linked(parent(),2)||linked(parent(),3)||linked(parent(),4)) && incoming().data.size()>0 && incoming().data.size()<=250000 && incoming().data.size()<=getAfter(/databases/$(database)/documents/settings/main).data.max;
+ allow delete: if admin() || mine(get(/databases/$(database)/documents/children/$(c)/items/$(i)).data);
+ }
+ }
+ }
+ }
+}

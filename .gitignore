@@ -1,0 +1,16 @@
+node_modules
+dist
+.env*
+!.env.example
+.firebase
+*.log
+*.zip
+*backup*.json
+*service-account*
+*.pem
+.local
+.firebaserc
+*.key
+*.p12
+*credentials*.json
+*serviceAccount*.json

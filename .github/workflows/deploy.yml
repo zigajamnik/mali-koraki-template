@@ -1,0 +1,58 @@
+name: Mali koraki
+on: workflow_dispatch
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm test
+      - run: npm run rules
+      - run: |
+          test -n "$VITE_FIREBASE_CONFIG"
+          node -e "const c=JSON.parse(process.env.VITE_FIREBASE_CONFIG); if(!c.projectId||!c.apiKey||!c.authDomain||!c.appId||Object.keys(c).some(k=>!['projectId','apiKey','authDomain','appId','storageBucket','messagingSenderId','measurementId','databaseURL'].includes(k))) process.exit(1)"
+          npm run build
+        env:
+          VITE_FIREBASE_CONFIG: ${{ vars.VITE_FIREBASE_CONFIG }}
+      - uses: actions/checkout@v4
+        if: vars.PAGES_REPOSITORY != ''
+        with:
+          repository: ${{ vars.PAGES_REPOSITORY }}
+          token: ${{ secrets.PAGES_PUSH_TOKEN }}
+          path: .local/web
+      - if: vars.PAGES_REPOSITORY != ''
+        run: |
+          cp dist/index.html dist/favicon.ico dist/site.webmanifest .local/web/
+          cp -R dist/icons .local/web/
+          cp dist/assets/*.js dist/assets/*.css .local/web/assets/
+          cd .local/web
+          git config user.name "Mali koraki"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html assets favicon.ico site.webmanifest icons
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish application"
+            git push origin HEAD:main
+          fi
+
+      - uses: actions/configure-pages@v5
+        if: vars.PAGES_REPOSITORY == ''
+      - uses: actions/upload-pages-artifact@v4
+        if: vars.PAGES_REPOSITORY == ''
+        with:
+          path: dist
+      - uses: actions/deploy-pages@v4
+        if: vars.PAGES_REPOSITORY == ''
