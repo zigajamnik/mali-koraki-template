@@ -2,7 +2,7 @@
 
 ## 1. Pripravi računalnik
 
-Namesti [Node.js 24 LTS](https://nodejs.org/), [Git](https://git-scm.com/) in za emulator Firestore [JDK 21](https://adoptium.net/). Preveri z `node -v`, `npm -v`, `git --version` in `java -version`. Če PowerShell zavrača skripte, uporabi `npm.cmd` in `npx.cmd` namesto npm in npx.
+Namesti [Node.js 24 LTS](https://nodejs.org/), [Git](https://git-scm.com/) in za emulator Firestore [JDK 25](https://adoptium.net/). Preveri z `node -v`, `npm -v`, `git --version` in `java -version`. Če PowerShell zavrača skripte, uporabi `npm.cmd` in `npx.cmd` namesto npm in npx.
 
 Za kopiranje projekta sledi [README](README.md). Vse ukaze zaženi v mapi, kjer je package.json. Po prenosu ZIP za objavo lahko ustvariš prazen repozitorij in vanj preneseš datoteke skupaj s skrito mapo .github. Najpreprostejša pot za Pages je [ustvarjanje iz predloge](https://github.com/zigajamnik/mali-koraki-template/generate), ki prenese tudi postopek objave.
 
@@ -11,7 +11,7 @@ Za kopiranje projekta sledi [README](README.md). Vse ukaze zaženi v mapi, kjer 
 1. V [Firebase Console](https://console.firebase.google.com/) ustvari nov namenski projekt. Ostani na brezplačnem paketu Spark. Analytics lahko izključiš. Kartice ne potrebuješ.
 2. Odpri Project settings → General. Zapiši **Project ID**. V ukazih spodaj nadomesti ID_PROJEKTA s tem nizom. Ime projekta in številka projekta sta druga podatka.
 3. Pod Your apps izberi Add app → Web (ikona </>), poimenuj aplikacijo in potrdi Register app. Firebase Hosting pusti izključen. Knjižnica Firebase je že v projektu.
-4. Authentication → Get started → Sign-in method → Google → Enable. Izberi Project support email in shrani. V Authentication → Settings → Authorized domains dodaj localhost, 127.0.0.1 in IME.github.io. IME nadomesti s svojim GitHub imenom. Pri lastni domeni dodaj tudi to domeno. Vpiši samo gostitelja brez https in poti.
+4. Authentication → Get started → Sign-in method → Google → Enable. Izberi Project support email in shrani. V Authentication → Settings → Authorized domains dodaj localhost, 127.0.0.1 in IME.github.io. IME nadomesti s svojim GitHub imenom. Pred preklopom na lastno domeno dodaj tudi njen točen naslov med Authorized domains in v GitHub Pages ob veljavnem certifikatu omogoči Enforce HTTPS. Vpiši samo gostitelja brez https in poti.
 5. Firestore Database → Create database → Standard → (default). Izberi evropsko regijo, na primer europe-west3, in Production mode. Pred potrditvijo preveri lokacijo. Aplikacija uporablja Firestore tudi za fotografije.
 
 ## 3. Poveži lokalno kodo
@@ -45,7 +45,7 @@ npm run rules
 npx firebase deploy --only "firestore:rules,firestore:indexes" --project ID_PROJEKTA
 ```
 
-Počakaj na Deploy complete. V Firestore → Indexes → Single field preveri izjeme images.data, items.history in children.avatar. Google prijava deluje skupaj s pravili in seznamom povabljenih. Pravila ostanejo potrebna tudi pri zasebnem GitHub repozitoriju.
+Počakaj na Deploy complete. V Firestore → Indexes → Single field preveri, da sestavljeni indeksi za items niso več v gradnji, in izjeme images.data, items.history, items.reactions in children.avatar. Google prijava deluje skupaj s pravili in seznamom povabljenih. Pravila ostanejo potrebna tudi pri zasebnem GitHub repozitoriju.
 
 ## 5. Dodaj prvega administratorja
 

@@ -31,6 +31,7 @@ body {
 }
 button,
 select,
+textarea,
 input {
   font: inherit;
   border: 1px solid var(--line);
@@ -342,6 +343,7 @@ label {
   font-size: 14px;
 }
 label input:not([type="checkbox"]),
+label textarea,
 label select {
   display: block;
   width: 100%;
@@ -406,6 +408,296 @@ center .land {
 }
 center button {
   margin: 25px auto 0;
+}
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0;
+}
+.reactions button {
+  padding: 5px 11px;
+  border-radius: 99px;
+}
+.reactions button[aria-pressed="true"] {
+  background: var(--soft);
+  border-color: var(--green);
+}
+.comment {
+  background: var(--bg);
+  border-radius: 14px;
+  padding: 10px 14px;
+  margin: 10px 0;
+}
+.comment p {
+  color: var(--ink);
+  margin: 4px 0;
+}
+.storage progress {
+  width: 100%;
+  height: 12px;
+}
+.storage button {
+  margin-top: 12px;
+}
+button.inline {
+  display: inline-flex;
+  padding: 4px 10px;
+}
+.idle-warning {
+  position: fixed;
+  inset: 12px 12px auto;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: #f9ecd4;
+  color: #5e3f14;
+}
+.idle-warning button {
+  background: #fff;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.goal-progress {
+  background: var(--soft);
+  border-radius: 14px;
+  padding: 14px;
+}
+.goal-numbers {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 20px;
+  margin: 8px 0;
+}
+.goal-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--paper);
+  margin-bottom: 12px;
+}
+.goal-bar i {
+  background: #487e5a;
+  transition: width 0.18s;
+}
+.goal-bar i + i {
+  background: #e2af55;
+}
+.goal-progress button {
+  padding: 6px 12px;
+}
+.settings {
+  max-width: 860px;
+}
+.settings article {
+  padding: 24px;
+}
+.tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 5px;
+  margin-bottom: 20px;
+  border-radius: 16px;
+  background: var(--soft);
+}
+.tabs button {
+  flex: 1 0 auto;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.tabs button[aria-selected="true"] {
+  background: var(--paper);
+  color: var(--green);
+  box-shadow: 0 1px 4px #2338281f;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fields .wide {
+  grid-column: 1 / -1;
+}
+.fields label:not(.chip) {
+  font-weight: 600;
+}
+.fields label > input:not([type="checkbox"]),
+.fields label > select {
+  margin-top: 5px;
+  font-weight: 400;
+}
+.fields input[readonly] {
+  background: var(--bg);
+  color: var(--muted);
+}
+form.plain {
+  display: block;
+  margin: 0;
+  border: 0;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.actions .danger {
+  margin-left: auto;
+}
+.danger {
+  color: #bc4646;
+}
+.row {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin-top: 10px;
+}
+.row > summary {
+  border: 0;
+  border-radius: 16px;
+  padding: 12px 16px;
+  list-style: none;
+}
+.row > summary::-webkit-details-marker {
+  display: none;
+}
+.row[open] > summary {
+  border-radius: 16px 16px 0 0;
+  background: var(--soft);
+}
+.row > form {
+  padding: 18px 16px;
+}
+.row > summary > span:nth-child(2) {
+  margin-left: 0;
+  text-align: left;
+}
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.identity .badge {
+  margin-left: auto;
+}
+.initial {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--soft);
+  color: var(--green);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.row[open] > summary .initial {
+  background: var(--paper);
+}
+.badge {
+  flex: none;
+  padding: 3px 11px;
+  border-radius: 99px;
+  background: var(--soft);
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 600;
+}
+.badge.off {
+  background: var(--line);
+  color: var(--muted);
+}
+.row[open] > summary .badge {
+  background: var(--paper);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  padding: 6px 13px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  cursor: pointer;
+}
+.chip:has(input:checked) {
+  background: var(--soft);
+  border-color: var(--green);
+}
+.access .limited {
+  margin-top: 10px;
+}
+.access:has(input[name="everything"]:checked) .limited,
+.fields:has(option[value="Administrator"]:checked) .access {
+  display: none;
+}
+.categories > div {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 48px auto;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.categories > .off > input {
+  opacity: 0.5;
+}
+.categories input[aria-label="Ikona"] {
+  text-align: center;
+  padding: 10px 0;
+}
+.categories input[type="color"] {
+  width: 48px;
+  height: 44px;
+  padding: 5px;
+}
+.notice {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f9ecd4;
+  color: #5e3f14;
+}
+@media (max-width: 760px) {
+  .settings article {
+    padding: 16px;
+  }
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tabs {
+    gap: 0;
+    padding: 4px;
+  }
+  .tabs button {
+    padding: 9px 6px;
+    font-size: 13px;
+  }
+  .tabs svg {
+    display: none;
+  }
+}
+legend {
+  padding: 0;
+  margin-bottom: 7px;
+  font-size: 14px;
+  font-weight: 600;
 }
 .mobile {
   display: none;

@@ -25,6 +25,10 @@ import {
   onSnapshot,
   type QueryConstraint,
   type DocumentData,
+  updateDoc,
+  deleteField,
+  FieldPath,
+  runTransaction,
 } from "firebase/firestore";
 import {
   seed,
@@ -32,9 +36,15 @@ import {
   defaults,
   type List,
   type Person,
+  type Item,
+  type Audience,
+  type Reaction,
   compress,
+  clampProgress,
+  gainFor,
 } from "./model";
-import { runTransaction } from "firebase/firestore";
+import { UserError } from "./errors";
+import { restoreGroups } from "./restore";
 const config = import.meta.env.VITE_FIREBASE_CONFIG;
 const app = config ? initializeApp(JSON.parse(config)) : null;
 const auth =
@@ -62,7 +72,10 @@ export function initialIdle() {
 export function rememberIdle(value: string) {
   if (auth) sessionStorage.setItem(clockKey + ":minutes", value);
 }
+const demoKey = "mali-koraki:demo";
 export async function restoreSession() {
+  // Demonstracijo po osvežitvi odpremo znova, vendar z začetnimi podatki.
+  if (demo && sessionStorage.getItem(demoKey)) return login();
   if (!auth) return;
   await auth.authStateReady();
   const user = auth.currentUser;
@@ -78,6 +91,7 @@ export async function restoreSession() {
 }
 export async function login() {
   if (demo) {
+    sessionStorage.setItem(demoKey, "1");
     const items = seed();
     const c = document.createElement("canvas");
     c.width = 480;
@@ -139,7 +153,12 @@ export function observe(email: string, cb: (p?: Person) => void) {
     () => cb(),
   );
 }
+let leaving = false;
+/** Ob odjavi brskalnik ne sme zadržati strani z vprašanjem o neshranjenem vnosu. */
+export const isLeaving = () => leaving;
 export async function logout() {
+  leaving = true;
+  sessionStorage.removeItem(demoKey);
   try {
     if (auth) {
       sessionStorage.removeItem(clockKey);
@@ -192,7 +211,159 @@ export async function list<T>(
   }
 }
 export type Changes = List<DocumentData | null>;
+function requireConnection() {
+  // Firestore brez povezave na potrditev zapisa čaka brez časovne omejitve.
+  if (db && !navigator.onLine)
+    throw new UserError("Ni internetne povezave. Vnos še ni shranjen.");
+}
+type GoalUpdate = { path: string; progress: number };
+/** Izračuna nov napredek ciljev, ki jih spremeni nova vsebina ali izbris. */
+async function goalUpdates(
+  path: string,
+  previous: Item | undefined,
+  next: Item | undefined,
+  goals: string[],
+  load: (path: string) => Promise<Item | undefined>,
+) {
+  const updates: GoalUpdate[] = [];
+  for (const id of goals) {
+    const change = gainFor(id, next) - gainFor(id, previous);
+    if (!change) continue;
+    const goal = path.replace(/[^/]+$/, "") + id;
+    const current = await load(goal);
+    if (current)
+      updates.push({
+        path: goal,
+        progress: clampProgress(current.progress + change),
+      });
+  }
+  return updates;
+}
+/** Izbriše zapis in z njim povezane dokumente ter odšteje napredek cilju. */
+export async function removeItem(
+  path: string,
+  item: Item,
+  related: string[],
+  goals: string[],
+) {
+  requireConnection();
+  const source = path.split("/").pop()!;
+  if (!db) {
+    const load = async (key: string) => memory[key] as Item;
+    for (const g of await goalUpdates(path, item, undefined, goals, load))
+      Object.assign(memory[g.path], { progress: g.progress, source });
+    for (const key of [path, ...related]) delete memory[key];
+    return;
+  }
+  const store = db;
+  await runTransaction(store, async (tx) => {
+    const load = async (key: string) =>
+      (await tx.get(doc(store, key))).data() as Item | undefined;
+    const current = await load(path);
+    if (!current) throw new UserError("Zapis je že izbrisan.");
+    const updates = await goalUpdates(path, current, undefined, goals, load);
+    for (const { path, progress } of updates)
+      tx.update(doc(store, path), {
+        progress,
+        source,
+        updated: serverTimestamp(),
+      });
+    for (const key of [path, ...related]) tx.delete(doc(store, key));
+  });
+}
+export type Labels = List<{ audience: Audience; category?: string }>;
+/**
+ * Shrani zapis in slike. Pri urejanju zavrne shranjevanje, če je zapis od
+ * odprtja obrazca (previous) spremenil ali izbrisal nekdo drug.
+ */
+export async function saveItem(
+  path: string,
+  item: Item,
+  previous: Item | undefined,
+  images: Changes,
+  /** Komentarji, ki sledijo spremenjeni kategoriji ali vidnosti zapisa. */
+  labels: Labels,
+  /** Cilji, ki jih oseba vidi. */
+  goals: string[],
+) {
+  requireConnection();
+  const source = path.split("/").pop()!;
+  if (!db) {
+    const load = async (key: string) => memory[key] as Item;
+    for (const g of await goalUpdates(path, previous, item, goals, load))
+      Object.assign(memory[g.path], { progress: g.progress, source });
+    for (const [key, value] of Object.entries(labels))
+      Object.assign(memory[key], value);
+    return save({
+      ...images,
+      [path]: previous?.reactions
+        ? { ...item, reactions: memory[path]?.reactions }
+        : item,
+    });
+  }
+  const store = db;
+  await runTransaction(store, async (tx) => {
+    const ref = doc(store, path);
+    const { reactions: _, ...data } = item;
+    const next: DocumentData = { ...data, updated: serverTimestamp() };
+    if (previous) {
+      const current = (await tx.get(ref)).data() as Item | undefined;
+      if (!current)
+        throw new UserError(
+          "Zapis je medtem nekdo izbrisal. Besedilo kopirajte, če ga želite ohraniti.",
+        );
+      if (
+        !current.updated ||
+        !previous.updated ||
+        !current.updated.isEqual(previous.updated)
+      )
+        throw new UserError(
+          "Zapis je medtem spremenil nekdo drug. Kopirajte svoje besedilo, zaprite obrazec in zapis odprite znova.",
+        );
+      if (current.reactions) next.reactions = current.reactions;
+    }
+    const updates = await goalUpdates(
+      path,
+      previous,
+      item,
+      goals,
+      async (key) => (await tx.get(doc(store, key))).data() as Item | undefined,
+    );
+    tx.set(ref, next);
+    for (const { path, progress } of updates)
+      tx.update(doc(store, path), {
+        progress,
+        source,
+        updated: serverTimestamp(),
+      });
+    for (const [key, value] of Object.entries(labels))
+      tx.update(doc(store, key), {
+        ...value,
+        updated: serverTimestamp(),
+      });
+    for (const [key, value] of Object.entries(images))
+      if (value)
+        tx.set(doc(store, key), { ...value, updated: serverTimestamp() });
+      else tx.delete(doc(store, key));
+  });
+}
+/** Nastavi ali odstrani lasten odziv, ne da bi se dotaknil preostalega zapisa. */
+export async function react(path: string, uid: string, reaction?: Reaction) {
+  if (!db) {
+    const reactions = { ...memory[path].reactions };
+    if (reaction) reactions[uid] = reaction;
+    else delete reactions[uid];
+    memory[path] = { ...memory[path], reactions };
+    return;
+  }
+  await updateDoc(
+    doc(db, path),
+    new FieldPath("reactions", uid),
+    reaction ?? deleteField(),
+  );
+}
 export async function save(changes: Changes) {
+  requireConnection();
   if (!db) {
     for (const [k, v] of Object.entries(changes))
       if (v) memory[k] = v;
@@ -245,7 +416,8 @@ export async function snapshot(images: boolean) {
   return rows;
 }
 export async function backup(password: string) {
-  if (password.length < 12) throw Error();
+  if (password.length < 12)
+    throw new UserError("Geslo mora imeti vsaj 12 znakov.");
   const { ZipWriter, BlobWriter, TextReader } = await import("@zip.js/zip.js");
   const writer = new ZipWriter(new BlobWriter());
   await writer.add(
@@ -257,9 +429,12 @@ export async function backup(password: string) {
   localStorage.setItem("backup-date", String(Date.now()));
 }
 export async function restore(file: File, password: string) {
+  const invalid = () => new UserError("Datoteka ni veljavna kopija dnevnika.");
   const { ZipReader, BlobReader, TextWriter } = await import("@zip.js/zip.js");
   const reader = new ZipReader(new BlobReader(file));
-  const entries = await reader.getEntries(),
+  const entries = await reader.getEntries().catch(() => {
+      throw invalid();
+    }),
     entry = entries[0];
   if (
     entries.length !== 1 ||
@@ -267,13 +442,16 @@ export async function restore(file: File, password: string) {
     entry.filename != "data.json" ||
     entry.uncompressedSize > 100000000
   )
-    throw Error();
-  const { rows, version } = JSON.parse(
-    await entry.getData(new TextWriter(), { password, checkSignature: true }),
-  );
+    throw invalid();
+  const text = await entry
+    .getData(new TextWriter(), { password, checkSignature: true })
+    .catch(() => {
+      throw new UserError("Geslo ni pravilno ali pa je arhiv poškodovan.");
+    });
+  const { rows, version } = JSON.parse(text);
   await reader.close();
-  if (version !== 1 || !rows) throw Error();
-  const missing: Changes = {};
+  if (version !== 1 || !rows) throw invalid();
+  const missing: List<DocumentData> = {};
   for (const [k, v] of Object.entries(rows as List<DocumentData>)) {
     if (
       !/^(settings\/main|children\/[\w-]+(\/items\/[\w-]+(\/images\/[\w-]+)?)?)$/.test(
@@ -281,7 +459,7 @@ export async function restore(file: File, password: string) {
       ) ||
       !v
     )
-      throw Error();
+      throw invalid();
     if (k.includes("/images/")) {
       v.data = Bytes.fromBase64String(v.data);
       if (
@@ -292,19 +470,25 @@ export async function restore(file: File, password: string) {
         ) ||
         v.data.toUint8Array().length > 250000
       )
-        throw Error();
+        throw invalid();
     } else if (k.includes("/items/")) {
       if (
         !rows[k.split("/items/")[0]] ||
         !Array.isArray(v.photos) ||
         v.photos.some((p: { id: string }) => !rows[k + "/images/" + p.id])
       )
-        throw Error();
+        throw invalid();
+      // Kopije starejših različic nimajo oznake, zato jih obnovimo kot skrite.
+      v.audience ??= "Družina";
+      const parent =
+        v.kind == "Komentar" && rows[k.replace(/[^/]+$/, "") + v.parent];
+      if (parent) v.category = parent.category;
     }
     if (/^children\/[\w-]+$/.test(k) && v.avatar) {
       v.avatar = Bytes.fromBase64String(v.avatar);
-      if (v.avatar.toUint8Array().length > 32000) throw Error();
+      if (v.avatar.toUint8Array().length > 32000) throw invalid();
     }
+    if (/^children\/[\w-]+$/.test(k)) delete v.deleting;
     if (!(await read(k))) missing[k] = v;
   }
   if (!Object.keys(missing).length) {
@@ -320,9 +504,7 @@ export async function restore(file: File, password: string) {
   ) {
     if (!db) return save(missing);
     const store = db;
-    const pairs = Object.entries(missing);
-    for (let i = 0; i < pairs.length; i += 20) {
-      const group = pairs.slice(i, i + 20);
+    for (const group of restoreGroups(missing)) {
       await runTransaction(store, async (tx) => {
         const docs = await Promise.all(
           group.map(([k]) => tx.get(doc(store, k))),
@@ -343,37 +525,120 @@ export type Preferences = {
   idle: string;
   preferred: string;
 };
-export function watchItems(
+type Receive = (rows: List<Item>) => void;
+type Fail = (reason: unknown) => void;
+/**
+ * Pravila zavrnejo poizvedbo, ki bi lahko vrnila nedovoljen zapis. Zato ima
+ * oseba z izbranimi kategorijami po eno poizvedbo za vsako od njih.
+ */
+function watch(
   path: string,
-  lo: string,
-  hi: string,
-  receive: (rows: List<import("./model").Item>) => void,
-  fail: () => void,
+  person: Person,
+  filters: QueryConstraint[],
+  receive: Receive,
+  fail: Fail,
 ) {
-  const ref = collection(db!, path);
-  const ranges = [
-    query(ref, where("date", ">=", lo), where("date", "<=", hi)),
-    query(ref, where("kind", "==", "Cilj")),
-  ];
-  const sets: List<import("./model").Item>[] = [];
-  let failed = false;
-  const stops = ranges.map((q, i) =>
+  const limited = person.role != "Administrator";
+  if (limited && person.family === false)
+    filters = [...filters, where("audience", "==", "Vsi")];
+  const groups =
+    limited && person.categories
+      ? person.categories.map((id) => [where("category", "==", id), ...filters])
+      : [filters];
+  const results: List<Item>[] = [];
+  if (!groups.length) receive({});
+  const stops = groups.map((group, i) =>
     onSnapshot(
-      q,
+      query(collection(db!, path), ...group),
       (s) => {
-        if (failed) return;
-        sets[i] = Object.fromEntries(
-          s.docs.map((d) => [d.id, d.data() as import("./model").Item]),
+        results[i] = Object.fromEntries(
+          s.docs.map((d) => [d.id, d.data() as Item]),
         );
-        if (sets[0] && sets[1]) receive({ ...sets[0], ...sets[1] });
+        if (groups.every((_, j) => results[j]))
+          receive(Object.assign({}, ...results));
       },
-      () => {
-        failed = true;
-        fail();
-      },
+      fail,
     ),
   );
   return () => stops.forEach((stop) => stop());
+}
+export const watchRange = (
+  path: string,
+  person: Person,
+  lo: string,
+  hi: string,
+  receive: Receive,
+  fail: Fail,
+) =>
+  watch(
+    path,
+    person,
+    [where("date", ">=", lo), where("date", "<=", hi)],
+    receive,
+    fail,
+  );
+/**
+ * Cilji in komentarji se spremljajo ne glede na izbrano obdobje. Komentar ima
+ * lahko drug datum kot zapis, zato se ne sme izgubiti ob filtriranju po datumu.
+ */
+export const watchShared = (
+  path: string,
+  person: Person,
+  receive: Receive,
+  fail: Fail,
+) =>
+  watch(
+    path,
+    person,
+    [where("kind", "in", ["Cilj", "Komentar"])],
+    receive,
+    fail,
+  );
+/** Poti zapisov iz starejših različic, ki še nimajo oznake vidnosti. */
+export async function unlabelled() {
+  const found: string[] = [];
+  for (const child of Object.keys(await list("children"))) {
+    const path = "children/" + child + "/items";
+    for (const [id, item] of Object.entries(await list<Item>(path)))
+      if (!item.audience) found.push(path + "/" + id);
+  }
+  return found;
+}
+export async function label(labels: Labels) {
+  requireConnection();
+  const rows = Object.entries(labels);
+  if (!db) {
+    for (const [path, value] of rows) Object.assign(memory[path], value);
+    return;
+  }
+  for (let i = 0; i < rows.length; i += 10) {
+    const batch = writeBatch(db);
+    for (const [path, value] of rows.slice(i, i + 10))
+      batch.update(doc(db, path), { ...value, updated: serverTimestamp() });
+    await batch.commit();
+  }
+}
+/**
+ * Starejši komentarji nimajo kategorije svojega zapisa. Preden komu omejimo
+ * kategorije, jih poravnamo, da ne bi videl komentarjev skritih zapisov.
+ */
+export async function alignComments() {
+  const labels: Labels = {};
+  for (const child of Object.keys(await list("children"))) {
+    const path = "children/" + child + "/items";
+    const items = await list<Item>(path);
+    for (const [id, item] of Object.entries(items)) {
+      if (item.kind != "Komentar") continue;
+      const parent = items[item.parent];
+      // Komentar brez zapisa skrijemo, ker ni znano, komu je bil namenjen.
+      const audience =
+        parent?.audience == "Vsi" && item.audience == "Vsi" ? "Vsi" : "Družina";
+      const category = parent?.category ?? item.category;
+      if (category != item.category || (item.audience ?? "Družina") != audience)
+        labels[path + "/" + id] = { audience, category };
+    }
+  }
+  await label(labels);
 }
 
 export async function deleteProfile(id: string, name: string, email: string) {
@@ -393,7 +658,8 @@ export async function deleteProfile(id: string, name: string, email: string) {
     profile = doc(store, root);
   await runTransaction(store, async (tx) => {
     const current = await tx.get(profile);
-    if (current.data()?.name !== name) throw Error();
+    if (current.data()?.name !== name)
+      throw new UserError("Profil se je medtem spremenil. Osvežite stran.");
     if (!current.data()?.deleting) tx.update(profile, { deleting: true });
   });
   const users = await list<Person>("allowedUsers");

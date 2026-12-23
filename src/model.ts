@@ -1,10 +1,30 @@
+import { UserError } from "./errors.ts";
 export type Person = {
   name: string;
   role: "Administrator" | "Urednik" | "Bralec";
   children: string[];
   active: boolean;
   relation: string;
+  /** Kategorije, ki jih oseba vidi in vanje piše. Brez polja velja za vse. */
+  categories?: string[];
+  /** Vidi tudi zapise, ki jih administrator skrije. Brez polja velja da. */
+  family?: boolean;
+  /** Vidi tuje fotografije zapisov. Brez polja velja da. */
+  photos?: boolean;
 };
+export type Audience = "Vsi" | "Družina";
+export const audienceNames: Record<Audience, string> = {
+  Vsi: "Po nastavitvah oseb",
+  Družina: "Skrito (samo družina)",
+};
+/** Enaka pogoja za vpogled preverijo pravila Firestore. */
+export const canSee = (
+  person: Person,
+  item: Pick<Item, "audience" | "category">,
+) =>
+  person.role == "Administrator" ||
+  ((person.family !== false || item.audience == "Vsi") &&
+    (!person.categories || person.categories.includes(item.category)));
 export type Profile = {
   deleting?: boolean;
   avatar?: import("firebase/firestore").Bytes;
@@ -13,12 +33,17 @@ export type Profile = {
   description: string;
 };
 export type Category = {
+  /** Stalen ID. Zapisi se sklicujejo nanj, zato je ime mogoče spremeniti. */
+  id: string;
   name: string;
   color: string;
   icon: string;
   active: boolean;
 };
-export type Options = { categories: Category[]; max: number };
+export type Options = {
+  categories: Category[];
+  max: number;
+};
 export type Photo = {
   id: string;
   size: number;
@@ -28,6 +53,9 @@ export type Photo = {
   author: string;
   created: string;
 };
+export const reactionSet = ["❤️", "👏", "🎉", "😊", "💪"];
+export type Reaction = { emoji: string; name: string };
+export type Revision = { when: string; uid: string; by: string; text: string };
 export type Item = {
   kind: "Zapis" | "Načrt" | "Cilj" | "Komentar";
   date: string;
@@ -45,12 +73,22 @@ export type Item = {
   parent: string;
   end: string;
   progress: number;
+  /** Odstotne točke, ki jih je zapis dodal povezanemu cilju. */
+  gain?: number;
+  /** Pri cilju: ID zapisa, ki je nazadnje spremenil napredek. */
+  source?: string;
   status: string;
   author: string;
   uid: string;
   created: string;
-  history: string[];
+  /** Starejši vnosi so besedilo, novejši vsebujejo tudi avtorja spremembe. */
+  history: (string | Revision)[];
   photos: Photo[];
+  /** Ključ je UID osebe, zato ima vsaka oseba največ en odziv. */
+  reactions?: Record<string, Reaction>;
+  /** Zapis brez oznake (starejše različice) vidi samo družina. */
+  audience?: Audience;
+  updated?: import("firebase/firestore").Timestamp;
 };
 export type List<T> = Record<string, T>;
 export const iso = (d = new Date()) =>
@@ -80,15 +118,58 @@ export const defaults: Options = {
     "Učenje|Govor in jezik|Branje|Pisanje|Gibanje in motorika|Socialne veščine|Ustvarjanje|Igra|Samostojnost|Vedenje|Počutje|Terapija|Drugo"
       .split("|")
       .map((name, i) => ({
+        id: name,
         name,
         icon: ["✦", "◉", "▤", "✎", "◆", "♡"][i % 6],
         color: ["#e2af55", "#8d92ca", "#52967b", "#bd8490", "#739acf"][i % 5],
         active: true,
       })),
 };
+/** Kategorije iz starejših različic nimajo ID, zapisi pa hranijo njihovo ime. */
+export const withCategoryIds = (options: Options): Options => ({
+  ...options,
+  categories: options.categories.map((c) => ({ ...c, id: c.id ?? c.name })),
+});
+const HISTORY_LIMIT = 50;
+/** Doda prejšnjo vsebino zapisa v zgodovino. Enako omejitev preverijo pravila. */
+export function revise(old: Item, uid: string, by: string): Item["history"] {
+  const text = [
+    ["Naslov", old.title],
+    ["Vidnost", old.audience ? audienceNames[old.audience] : ""],
+    ["Datum", (old.date + " " + old.time).trim()],
+    ["Napredek", old.kind == "Cilj" ? old.progress + " % · " + old.status : ""],
+    ["Dodani napredek cilja", old.gain ? old.gain + " %" : ""],
+    ["Minute", old.minutes || ""],
+    ["Počutje", old.mood == moods[0] ? "" : old.mood],
+    ["Opis", old.details],
+    ["Opažanja", old.notes],
+    ["Odziv", old.response],
+    ["Uspehi", old.good],
+    ["Izzivi", old.hard],
+    ["Naslednjič", old.next],
+  ]
+    .filter(([, v]) => v)
+    .map(([label, v]) => label + ": " + v)
+    .join("\n");
+  return [
+    ...old.history.slice(-(HISTORY_LIMIT - 1)),
+    {
+      when: new Date().toISOString(),
+      uid,
+      by,
+      text: text.length > 4900 ? text.slice(0, 4900) + " …" : text,
+    },
+  ];
+}
+/** Koliko zapis prispeva posameznemu cilju. */
+export const gainFor = (goal: string, item?: Item) =>
+  item && item.parent == goal ? (item.gain ?? 0) : 0;
+export const clampProgress = (value: number) =>
+  Math.min(100, Math.max(0, value));
 export function blank(kind: Item["kind"], date = iso()): Item {
   return {
     kind,
+    audience: "Vsi",
     date,
     title: "",
     category: "",
@@ -173,7 +254,9 @@ export async function compress(file: File, max: number, author: string) {
     file.size > 25000000 ||
     !max
   )
-    throw Error();
+    throw new UserError(
+      "Fotografija mora biti JPEG, PNG ali WebP in manjša od 25 MB.",
+    );
   const img = await createImageBitmap(file),
     canvas = document.createElement("canvas");
   try {
@@ -210,7 +293,7 @@ export async function compress(file: File, max: number, author: string) {
           };
       }
     }
-    throw Error();
+    throw new UserError("Fotografije ni bilo mogoče dovolj zmanjšati.");
   } finally {
     img.close();
   }

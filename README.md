@@ -26,7 +26,10 @@ Predloga vsebuje izvorno kodo, ikone, pravila in indekse Firestore, teste ter po
 | Kaj | Datoteke |
 | --- | --- |
 | Barve, pisave in postavitev | [src/style.css](src/style.css) |
-| Besedila, navigacija in vabila | [src/main.tsx](src/main.tsx) |
+| Prijava | [src/main.tsx](src/main.tsx) |
+| Navigacija, pregled in koledar | [src/Diary.tsx](src/Diary.tsx) |
+| Statistika in nastavitve | [src/pages/](src/pages/) |
+| Kartice, obrazci, odzivi in vabila | [src/components/](src/components/) |
 | Privzete kategorije in izmišljeni primeri | [src/model.ts](src/model.ts) |
 | Povezava z bazo, prijava in kopije | [src/service.ts](src/service.ts) |
 | Pravice in indeksiranje | [firebase/](firebase/) |
