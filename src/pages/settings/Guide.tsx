@@ -18,7 +18,7 @@ const sections: { title: string; points: string[] }[] = [
     points: [
       "Administrator (starš, skrbnik) vidi in ureja vse. Dodaja otroke, osebe, kategorije in cilje, dodeljuje termine in skriva zapise.",
       "Urednik (npr. učitelj, ki redno piše) dodaja zapise in termine v svojih kategorijah, ureja in briše svoje ter odkljuka mejnike.",
-      "Izvajalec (npr. fizioterapevt) ne dodaja novih zapisov. Izpolni samo termine, ki so mu dodeljeni, in jih lahko pozneje popravi. Ne komentira.",
+      "Izvajalec (npr. fizioterapevt) izpolni termine, ki so mu dodeljeni, in jih lahko pozneje popravi. Nove zapise dodaja samo, če mu vklopiš »Lahko dodaja nove zapise«: zapis je vezan nanj, vidnost sledi nastavitvam oseb, datuma in kategorije pa pozneje ne more spremeniti, niti zapisa izbrisati. Ne komentira.",
       "Bralec (npr. babica) bere, komentira in se odziva. Ureja in briše lahko svoje komentarje.",
     ],
   },

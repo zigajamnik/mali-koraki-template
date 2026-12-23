@@ -9,7 +9,7 @@ import type { SettingsProps } from "../SettingsPage";
 const roles: [Person["role"], string][] = [
   ["Bralec", "Bralec – bere, komentira in se odziva"],
   ["Urednik", "Urednik – tudi piše v dnevnik"],
-  ["Izvajalec", "Izvajalec – izpolnjuje samo dodeljene termine"],
+  ["Izvajalec", "Izvajalec – vidi in izpolnjuje svoje termine"],
   ["Administrator", "Administrator – vidi in ureja vse"],
 ];
 export function PeopleSettings({
@@ -73,6 +73,7 @@ export function PeopleSettings({
             role,
             ...(!everything && { categories }),
             ...(guest && data.has("propose") && { propose: true }),
+            ...(guest && data.has("record") && { record: true }),
             family: data.has("family"),
             photos: data.has("photos"),
           },
@@ -194,6 +195,7 @@ export function PeopleSettings({
         </fieldset>
         <div className="wide for-guests">
           <div className="chips">
+            {check("record", "Lahko dodaja nove zapise", !!person?.record)}
             {check("propose", "Lahko predlaga termine", !!person?.propose)}
           </div>
         </div>

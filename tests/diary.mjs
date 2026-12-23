@@ -742,3 +742,54 @@ test("a permitted assignee proposes an appointment that only the admin decides",
   await assertFails(reply("other@example.test"));
   await assertSucceeds(reply(mail));
 });
+
+test("a permitted assignee records new entries with photos and goal progress", async () => {
+  const mail = "guest@example.test";
+  await seedItem();
+  const goal = root + "/items/g",
+    own = root + "/items/n";
+  await bypass(async (db) => {
+    await setDoc(doc(db, "settings/main"), { max: 250000, categories: [] });
+    await setDoc(
+      doc(db, goal),
+      stamped(item("admin", { kind: "Cilj", progress: 10, viewers: [mail] })),
+    );
+  });
+  const photos = ["a", "b", "c", "d", "e"].map((id) => ({
+    id,
+    size: 3,
+    mime: "image/webp",
+    width: 1,
+    height: 1,
+    author: "guest",
+    created: "",
+  }));
+  const entry = item("guest", {
+    category: "Terapija",
+    assignee: mail,
+    parent: "g",
+    gain: 5,
+    photos,
+  });
+  const send = (extra, progress = 15) => {
+    const batch = writeBatch(guest);
+    batch.set(doc(guest, own), stamped({ ...entry, ...extra }));
+    batch.update(doc(guest, goal), stamped({ progress, source: "n" }));
+    for (const { id } of photos)
+      batch.set(
+        doc(guest, own + "/images/" + id),
+        stamped({ data: Bytes.fromUint8Array(new Uint8Array(3)) }),
+      );
+    return batch.commit();
+  };
+  await assertFails(send({}));
+  await bypass((db) =>
+    updateDoc(doc(db, "allowedUsers/" + mail), { record: true }),
+  );
+  await assertFails(send({ assignee: "" }));
+  await assertFails(send({ audience: "Družina" }));
+  await assertFails(send({}, 90));
+  await assertSucceeds(send({}));
+  await assertSucceeds(getDoc(doc(guest, own)));
+  await assertFails(deleteDoc(doc(guest, own)));
+});

@@ -108,6 +108,7 @@ export function Diary({
     admin = me.role == "Administrator",
     write = admin || me.role == "Urednik",
     proposer = me.role == "Izvajalec" && !!me.propose,
+    recorder = me.role == "Izvajalec" && !!me.record,
     viewer = { ...me, email },
     allPhotos = admin || me.photos !== false;
   const [page, setPage] = useState(pageFromUrl),
@@ -537,7 +538,9 @@ export function Diary({
         audience,
         category:
           (parent ?? item).category ||
-          (proposer ? options : allowed).categories.find((c) => c.active)?.id ||
+          (proposer || recorder ? options : allowed).categories.find(
+            (c) => c.active,
+          )?.id ||
           "",
       },
     });
@@ -607,6 +610,11 @@ export function Diary({
       next.status = "Predlog";
       next.assignee = email;
       next.audience = "Družina";
+    }
+    // Izvajalčev zapis je vezan nanj, da ga vidi in lahko popravi.
+    if (recorder && !previous && next.kind == "Zapis") {
+      next.assignee = email;
+      next.audience = "Vsi";
     }
     let invited = "";
     if (next.assignee == NEW_PERSON) {
@@ -934,7 +942,7 @@ export function Diary({
               {proposer ? "Predlagaj termin" : "Termin"}
             </Button>
           )}
-          {write && child && (
+          {(write || recorder) && child && (
             <Button
               onClick={() =>
                 edit(blank("Zapis", page == "koledar" ? date : today))
@@ -1372,7 +1380,7 @@ export function Diary({
                   p.children.includes(selected),
               )
               .map(([value, p]) => ({ value, label: p.name }))}
-            options={proposer ? options : allowed}
+            options={proposer || recorder ? options : allowed}
             viewers={(item) =>
               Object.entries(people)
                 .filter(

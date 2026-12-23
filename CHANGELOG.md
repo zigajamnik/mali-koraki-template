@@ -1,5 +1,11 @@
 # Spremembe
 
+## 0.8.0
+
+Pravila Firestore posodobite pred aplikacijo.
+
+- Izvajalcu je mogoče dovoliti dodajanje novih zapisov.
+
 ## 0.7.2
 
 Pravila Firestore posodobite pred aplikacijo.

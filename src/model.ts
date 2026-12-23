@@ -14,6 +14,8 @@ export type Person = {
   photos?: boolean;
   /** Izvajalec lahko predlaga termine, ki jih potrdi administrator. */
   propose?: boolean;
+  /** Izvajalec lahko sam dodaja nove zapise, vezane nanj. */
+  record?: boolean;
 };
 /** Predlagan termin, ki še čaka na odločitev administratorja. */
 export const isProposal = (x: Item) =>
