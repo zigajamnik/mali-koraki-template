@@ -532,6 +532,8 @@ export function Diary({
       previous: id ? items[id] : undefined,
       item: {
         ...item,
+        // Komentar pod terminom vidi tudi dodeljena oseba.
+        ...(parent && { assignee: parent.assignee ?? "" }),
         audience,
         category:
           (parent ?? item).category ||
@@ -601,18 +603,6 @@ export function Diary({
     for (const photo of previous?.photos || [])
       if (!next.photos.some((p) => p.id == photo.id))
         images[path + "/images/" + photo.id] = null;
-    // Komentarji morajo ostati vidni istim osebam kot zapis.
-    const labels: api.Labels = {};
-    const audienceChanged = previous?.audience != next.audience;
-    if (previous && (audienceChanged || previous.category != next.category))
-      for (const [key, v] of Object.entries(items))
-        if (v.kind == "Komentar" && v.parent == id)
-          labels[base + "/" + key] = {
-            category: next.category,
-            audience:
-              (admin && audienceChanged ? next.audience : v.audience) ??
-              "Družina",
-          };
     if (proposer && !previous) {
       next.status = "Predlog";
       next.assignee = email;
@@ -624,6 +614,23 @@ export function Diary({
       next.assignee = added.address;
       if (added.fresh) invited = added.address;
     }
+    // Komentarji morajo ostati vidni istim osebam kot zapis.
+    const labels: api.Labels = {};
+    const audienceChanged = previous?.audience != next.audience;
+    const assigneeChanged = (previous?.assignee ?? "") != (next.assignee ?? "");
+    if (
+      previous &&
+      (audienceChanged || assigneeChanged || previous.category != next.category)
+    )
+      for (const [key, v] of Object.entries(items))
+        if (v.kind == "Komentar" && v.parent == id)
+          labels[base + "/" + key] = {
+            category: next.category,
+            assignee: next.assignee ?? "",
+            audience:
+              (admin && audienceChanged ? next.audience : v.audience) ??
+              "Družina",
+          };
     await api.saveItem(
       path,
       next,
@@ -1351,7 +1358,12 @@ export function Diary({
                   p.role != "Bralec" &&
                   p.children.includes(selected),
               )
-              .map(([value, p]) => ({ value, label: p.name }))}
+              .map(([value, p]) => ({
+                value,
+                label: p.name,
+                hint: p.relation || value,
+              }))
+              .sort((a, b) => a.label.localeCompare(b.label, "sl"))}
             guests={Object.entries(people)
               .filter(
                 ([, p]) =>

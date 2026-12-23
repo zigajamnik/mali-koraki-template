@@ -2079,3 +2079,63 @@ article.proposals {
   background: #f8ead2;
   color: #92601a;
 }
+.sheet .assignee {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.assignee small {
+  font-weight: 400;
+  color: var(--muted);
+}
+.picker-field {
+  position: relative;
+  display: block;
+}
+.picker-field svg {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+.picker-field input {
+  width: 100%;
+  padding-left: 42px;
+}
+.picker ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 4px;
+  max-height: 232px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 20px #23382818;
+}
+.picker li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.picker li:hover,
+.picker li.active {
+  background: var(--soft);
+}
+.picker li[aria-selected="true"] {
+  font-weight: 700;
+}
+.picker li small {
+  margin-left: auto;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.picker li.empty {
+  color: var(--muted);
+  font-weight: 400;
+  cursor: default;
+}

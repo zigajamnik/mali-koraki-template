@@ -703,4 +703,42 @@ test("a permitted assignee proposes an appointment that only the admin decides",
       }),
     ),
   );
+  // Komentar pod terminom vidi tudi dodeljena oseba.
+  const comment = item("admin", {
+    kind: "Komentar",
+    category: "Terapija",
+    audience: "Vsi",
+    parent: "p",
+  });
+  const note = doc(admin, root + "/items/c");
+  await assertSucceeds(setDoc(note, stamped(comment)));
+  await assertFails(getDoc(doc(guest, root + "/items/c")));
+  await assertSucceeds(
+    updateDoc(note, { assignee: mail, updated: serverTimestamp() }),
+  );
+  await assertSucceeds(getDoc(doc(guest, root + "/items/c")));
+  await assertSucceeds(
+    getDocs(
+      query(
+        collection(guest, root + "/items"),
+        where("assignee", "==", mail),
+        where("kind", "==", "Komentar"),
+      ),
+    ),
+  );
+  const reply = (assignee) =>
+    setDoc(
+      doc(reader, root + "/items/r"),
+      stamped(
+        item("reader", {
+          kind: "Komentar",
+          category: "Terapija",
+          audience: "Vsi",
+          parent: "p",
+          assignee,
+        }),
+      ),
+    );
+  await assertFails(reply("other@example.test"));
+  await assertSucceeds(reply(mail));
 });

@@ -1,5 +1,13 @@
 # Spremembe
 
+## 0.7.2
+
+Pravila Firestore posodobite pred aplikacijo.
+
+- Izvajalec vidi komentarje pod svojimi termini in zapisi.
+- Pri »Dodeli osebi« je iskanje po imenu, odnosu in e-naslovu.
+- Vidnost »Skrito (samo družina)« se zdaj imenuje »Skrito (samo z dovoljenjem)«.
+
 ## 0.7.1
 
 - Dnevnik je razdeljen po dnevih; nepregledani zapisi so poudarjeni, na voljo je filter »Samo novo«.

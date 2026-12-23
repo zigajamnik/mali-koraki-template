@@ -65,7 +65,7 @@ service cloud.firestore {
  && o.kind in ['Načrt','Zapis'] && !(o.get('status','') in ['Predlog','Zavrnjen']) && d.kind=='Zapis' && d.category==o.category && d.date==o.date && d.parent==o.parent && d.audience==o.audience && d.get('viewers',[])==o.get('viewers',[]);}
  function proposing(d){let p=me(); return current(p) && p.role=='Izvajalec' && p.get('propose',false)==true && d.kind=='Načrt' && d.status=='Predlog' && assigned(d) && d.uid==request.auth.uid && d.author==p.name && d.audience=='Družina' && d.get('viewers',[]).size()==0 && d.history.size()==0 && d.photos.size()==0 && d.parent=='' && d.get('milestones',{}).size()==0 && reactions(d).size()==0;}
  function commentable(d){return d.kind!='Komentar' || follows(d,get(item(d.parent)).data);}
- function follows(d,p){return d.category==p.category && (d.audience=='Družina' || p.audience=='Vsi');}
+ function follows(d,p){return d.category==p.category && d.get('assignee','') in ['', p.get('assignee','')] && (d.audience=='Družina' || p.audience=='Vsi');}
  function changeable(d,o){let p=me(); return google() && p.active==true
  && (p.role=='Administrator' || filled(d,o,p) || (c in p.children && (p.role=='Urednik' || (p.role=='Bralec' && o.kind=='Komentar'))
  && d.get('assignee','')==o.get('assignee','') && d.get('viewers',[])==o.get('viewers',[])
@@ -73,8 +73,8 @@ service cloud.firestore {
  && o.kind!='Cilj' && (d.kind==o.kind || (o.kind=='Načrt' && d.kind=='Zapis'))
  && d.audience==o.get('audience','Družina') && clear(p,o) && clear(p,d) && commentable(d)))
  && tracked(d.history,o.history,p.name) && reactions(d)==reactions(o);}
- function relabelled(d,o){return d.diff(o).affectedKeys().hasOnly(['audience','category','updated']) && d.updated==request.time && d.audience in ['Vsi','Družina'] && d.category is string
- && (admin() || (d.kind=='Komentar' && edit(c) && d.audience==o.get('audience','Družina')
+ function relabelled(d,o){return d.diff(o).affectedKeys().hasOnly(['audience','category','assignee','updated']) && d.get('assignee','') is string && d.updated==request.time && d.audience in ['Vsi','Družina'] && d.category is string
+ && (admin() || (d.kind=='Komentar' && edit(c) && d.get('assignee','')==o.get('assignee','') && d.audience==o.get('audience','Družina')
  && getAfter(item(d.parent)).data.uid==request.auth.uid && getAfter(item(d.parent)).data.category==d.category));}
  function gain(d){return d.parent==i ? d.get('gain',0) : 0;}
  function clamp(n){return n<0 ? 0 : (n>100 ? 100 : n);}
@@ -100,7 +100,7 @@ service cloud.firestore {
  function filler(d){let p=me(); return current(p) && d.uid==request.auth.uid && assigned(d);}
  allow get: if sees(resource.data) || (resource==null && member(c));
  allow list: if sees(resource.data);
- allow create: if writable() && valid(incoming()) && (admin() || (me().role=='Izvajalec' ? proposing(incoming()) : (mine(incoming()) && commentable(incoming()) && (incoming().audience=='Vsi' || incoming().kind=='Komentar') && incoming().author==me().name && incoming().get('assignee','')=='' && incoming().get('viewers',[]).size()==0 && incoming().history.size()==0 && reactions(incoming()).size()==0)));
+ allow create: if writable() && valid(incoming()) && (admin() || (me().role=='Izvajalec' ? proposing(incoming()) : (mine(incoming()) && commentable(incoming()) && (incoming().audience=='Vsi' || incoming().kind=='Komentar') && incoming().author==me().name && (incoming().get('assignee','')=='' || incoming().kind=='Komentar') && incoming().get('viewers',[]).size()==0 && incoming().history.size()==0 && reactions(incoming()).size()==0)));
  allow create: if writable() && restored(incoming());
  allow update: if resource.data.kind=='Cilj' && ticked(incoming(),resource.data) && writable();
  allow update: if reacted(incoming(),resource.data) && sees(resource.data) && writable();

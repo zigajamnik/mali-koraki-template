@@ -27,7 +27,7 @@ const sections: { title: string; points: string[] }[] = [
     points: [
       "O vidnosti odloča samo administrator. Kdor piše, je ne nastavlja.",
       "Pri vsaki osebi izbereš otroke in kategorije, ki jih vidi. Urednik v te kategorije tudi piše.",
-      "Izvajalec privzeto vidi samo svoje termine. Vpogled mu odpreš za celo kategorijo (Osebe) ali za posamezen zapis (pri urejanju zapisa, »Dodaten vpogled«). Vpogled v posamezen zapis ne zajema komentarjev.",
+      "Izvajalec privzeto vidi samo svoje termine. Vpogled mu odpreš za celo kategorijo (Osebe) ali za posamezen zapis (pri urejanju zapisa, »Dodaten vpogled«). Komentarje vidi pod svojimi termini in zapisi, pod posamično odprtim zapisom pa ne.",
       "Dodeljena oseba svoj termin vidi, tudi če je zunaj njenih kategorij ali je skrit.",
       "Zapis lahko označiš kot skrit. Vidijo ga administratorji in osebe z dovoljenjem »Vidi tudi skrite zapise«.",
       "Fotografije drugih oseb lahko posamezni osebi izklopiš.",
@@ -37,7 +37,7 @@ const sections: { title: string; points: string[] }[] = [
   {
     title: "Kako dodeliš termin",
     points: [
-      "Klikni »Termin«, vpiši naslov, datum, uro in kategorijo ter izberi osebo pod »Dodeli osebi«. Če je še ni, izberi »+ Nova oseba«, vpiši ime in Googlov naslov ter ji pošlji vabilo.",
+      "Klikni »Termin«, vpiši naslov, datum, uro in kategorijo ter poišči osebo pod »Dodeli osebi« (po imenu, odnosu ali e-naslovu). Če je še ni, izberi »+ Nova oseba«, vpiši ime in Googlov naslov ter ji pošlji vabilo.",
       "Če naj izvajalec vpiše napredek, termin poveži s ciljem. Cilj mora biti izvajalcu viden (kategorija ali posamezen vpogled).",
       "Oseba termin najde na Pregledu pod »Moji termini« in klikne »Izpolni«. Datuma, kategorije in cilja ne more spremeniti.",
     ],

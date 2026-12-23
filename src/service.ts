@@ -432,7 +432,12 @@ export async function savePersonal(uid: string, values: Personal) {
     { mergeFields: [...Object.keys(values), "updated"] },
   );
 }
-export type Labels = List<{ audience: Audience; category?: string }>;
+export type Labels = List<{
+  audience: Audience;
+  category?: string;
+  /** Komentar vidi tudi oseba, ki ji je zapis dodeljen. */
+  assignee?: string;
+}>;
 /**
  * Shrani zapis in slike. Pri urejanju zavrne shranjevanje, če je zapis od
  * odprtja obrazca (previous) spremenil ali izbrisal nekdo drug.
@@ -906,8 +911,13 @@ export async function alignComments() {
       const audience =
         parent?.audience == "Vsi" && item.audience == "Vsi" ? "Vsi" : "Družina";
       const category = parent?.category ?? item.category;
-      if (category != item.category || (item.audience ?? "Družina") != audience)
-        labels[path + "/" + id] = { audience, category };
+      const assignee = parent?.assignee ?? "";
+      if (
+        category != item.category ||
+        assignee != (item.assignee ?? "") ||
+        (item.audience ?? "Družina") != audience
+      )
+        labels[path + "/" + id] = { audience, category, assignee };
     }
   }
   await label(labels);

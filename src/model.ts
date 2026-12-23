@@ -36,7 +36,7 @@ export const guestPerson = (name: string, child: string): Person => ({
 export type Audience = "Vsi" | "Družina";
 export const audienceNames: Record<Audience, string> = {
   Vsi: "Po nastavitvah oseb",
-  Družina: "Skrito (samo družina)",
+  Družina: "Skrito (samo z dovoljenjem)",
 };
 /** Enaka pogoja za vpogled preverijo pravila Firestore. */
 export const canSee = (

@@ -218,13 +218,15 @@ try {
   // Administrator rezervira termin in ga dodeli osebi.
   await click("Termin");
   await p.getByLabel("Naslov", { exact: true }).fill("Obravnava");
-  await p.getByLabel("Dodeli osebi").selectOption("luka@example.test");
+  await p.getByRole("combobox", { name: "Dodeli osebi" }).fill("kral");
+  await p.getByRole("option", { name: "Luka Kralj Mama" }).click();
   await p.locator(".overlay").getByText("Shrani", { exact: true }).click();
   await p.locator(".overlay").waitFor({ state: "hidden" });
   // Novo odgovorno osebo dodamo kar iz obrazca termina.
   await click("Termin");
   await p.getByLabel("Naslov", { exact: true }).fill("Fizioterapija");
-  await p.getByLabel("Dodeli osebi").selectOption("+");
+  await p.getByRole("combobox", { name: "Dodeli osebi" }).fill("xyz");
+  await p.getByRole("option", { name: "Nova oseba …" }).click();
   await p.getByLabel("Ime nove osebe").fill("Fizio");
   await p.getByLabel("Googlov e-naslov").fill("fizio@example.test");
   await p.locator(".overlay").getByText("Shrani", { exact: true }).click();

@@ -24,6 +24,7 @@ import { GoalProgress } from "./GoalProgress";
 import { MilestoneFields } from "./MilestoneFields";
 import { Modal } from "./Modal";
 import { PhotoPicker } from "./PhotoPicker";
+import { PersonPicker, type PersonChoice } from "./PersonPicker";
 import { Select } from "./Select";
 import { audienceChoices } from "./Visibility";
 
@@ -65,7 +66,7 @@ export function EntryForm({
   filling: boolean;
   /** Izvajalec predlaga termin, ki ga potrdi administrator. */
   proposing?: boolean;
-  assignees: { value: string; label: string }[];
+  assignees: PersonChoice[];
   /** Izvajalci, ki jim administrator lahko odpre vpogled v posamezen zapis. */
   guests: { value: string; label: string }[];
   /** Obnovljen osnutek še ni shranjen, tudi če ga nismo spremenili. */
@@ -236,22 +237,18 @@ export function EntryForm({
           </div>
         )}
         {isEntry && admin && (draft.kind == "Načrt" || draft.assignee) && (
-          <label>
-            Dodeli osebi
-            <Select
+          <div className="assignee">
+            <span>Dodeli osebi</span>
+            <PersonPicker
               label="Dodeli osebi"
-              empty="Nikomur"
               value={draft.assignee ?? ""}
+              people={assignees}
               onChange={(assignee) => change({ assignee })}
-              options={[
-                ...assignees,
-                { value: NEW_PERSON, label: "+ Nova oseba …" },
-              ]}
             />
             {draft.assignee && draft.kind == "Načrt" && (
               <small>Oseba bo termin videla na Pregledu in ga izpolnila.</small>
             )}
-          </label>
+          </div>
         )}
         {isEntry && admin && draft.assignee == NEW_PERSON && (
           <section className="who">
