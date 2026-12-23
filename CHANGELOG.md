@@ -1,5 +1,12 @@
 # Spremembe
 
+## 0.7.0
+
+Pravila Firestore posodobite pred aplikacijo.
+
+- Izvajalec s pravico lahko predlaga termin, administrator ga potrdi ali zavrne in pripravi obvestilo po e-pošti.
+- Trajanje je pri terminu vidno polje; pri izpolnjevanju sta ura in trajanje na vrhu.
+
 ## 0.6.1
 
 - Različica aplikacije je izpisana v stranskem meniju in na prijavni strani.

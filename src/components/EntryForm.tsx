@@ -40,6 +40,7 @@ export function EntryForm({
   admin,
   viewers,
   filling,
+  proposing,
   assignees,
   guests,
   resumed,
@@ -62,6 +63,8 @@ export function EntryForm({
   viewers: (item: Item) => string[];
   /** Oseba izpolnjuje dodeljen termin, zato so datum, kategorija in cilj že določeni. */
   filling: boolean;
+  /** Izvajalec predlaga termin, ki ga potrdi administrator. */
+  proposing?: boolean;
   assignees: { value: string; label: string }[];
   /** Izvajalci, ki jim administrator lahko odpre vpogled v posamezen zapis. */
   guests: { value: string; label: string }[];
@@ -134,8 +137,9 @@ export function EntryForm({
     Komentar: { tone: "violet", Icon: MessageCircle, fresh: "Nov komentar" },
   } as const;
   const { tone, Icon, fresh } = look[draft.kind];
-  const heading =
-    filling && previous?.kind == "Načrt"
+  const heading = proposing
+    ? "Predlagaj termin"
+    : filling && previous?.kind == "Načrt"
       ? "Izpolni termin"
       : previous
         ? "Uredi " +
@@ -196,34 +200,39 @@ export function EntryForm({
           submit(draft, files, person);
         }}
       >
-        {isEntry && !filling && !previous && templates.length > 0 && (
-          <div className="chips" aria-label="Predloge">
-            <small>Predloge</small>
-            {templates.map((t) => (
-              <span className="template" key={t.id}>
-                <button type="button" onClick={() => applyTemplate(t)}>
-                  {t.name}
-                </button>
-                <button
-                  type="button"
-                  aria-label={"Odstrani predlogo " + t.name}
-                  onClick={() =>
-                    setTemplates(templates.filter((v) => v.id != t.id))
-                  }
-                >
-                  <X />
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
+        {isEntry &&
+          !filling &&
+          !proposing &&
+          !previous &&
+          templates.length > 0 && (
+            <div className="chips" aria-label="Predloge">
+              <small>Predloge</small>
+              {templates.map((t) => (
+                <span className="template" key={t.id}>
+                  <button type="button" onClick={() => applyTemplate(t)}>
+                    {t.name}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={"Odstrani predlogo " + t.name}
+                    onClick={() =>
+                      setTemplates(templates.filter((v) => v.id != t.id))
+                    }
+                  >
+                    <X />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
         {draft.kind == "Komentar"
           ? area("title", "Komentar")
           : field("title", isGoal ? "Kaj želimo doseči" : "Naslov")}
-        {draft.kind == "Načrt" && !filling && (
+        {(draft.kind == "Načrt" || filling) && (
           <div className="pair">
-            {field("date", "Datum", "date")}
+            {!filling && field("date", "Datum", "date")}
             {field("time", "Ura", "time")}
+            {field("minutes", "Trajanje (min)", "number")}
           </div>
         )}
         {isEntry && admin && (draft.kind == "Načrt" || draft.assignee) && (
@@ -333,7 +342,7 @@ export function EntryForm({
         )}
         {isEntry && (
           <>
-            {!filling && (
+            {!filling && !proposing && (
               <label>
                 Cilj
                 <Select
@@ -385,41 +394,47 @@ export function EntryForm({
                 )}
               </>
             )}
-            <details open={advanced}>
-              <summary>
-                Več podatkov
+            {!proposing && (
+              <details open={advanced}>
+                <summary>
+                  Več podatkov
+                  {draft.kind == "Zapis" &&
+                    " · " + (draft.date == iso() ? "danes" : fmt(draft.date))}
+                  {draft.minutes > 0 && " · " + draft.minutes + " min"}
+                </summary>
                 {draft.kind == "Zapis" &&
-                  " · " + (draft.date == iso() ? "danes" : fmt(draft.date))}
-                {draft.minutes > 0 && " · " + draft.minutes + " min"}
-              </summary>
-              {draft.kind == "Zapis" &&
-                !filling &&
-                field("date", "Datum", "date")}
-              {draft.kind == "Zapis" && field("time", "Čas", "time")}
-              {field("minutes", "Minute", "number")}
-              <fieldset>
-                <legend>Počutje</legend>
-                <div className="picks">
-                  {moods.map((mood, i) => (
-                    <label key={mood} className="pick">
-                      <input
-                        type="radio"
-                        name="mood"
-                        checked={draft.mood == mood}
-                        onChange={() => change({ mood })}
-                      />
-                      <i>{faces[i]}</i>
-                      {mood}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              {area("notes", "Opažanja")}
-              {area("response", "Odziv otroka")}
-              {area("good", "Kaj je šlo dobro")}
-              {area("hard", "Izzivi")}
-              {area("next", "Predlog za naslednjič")}
-            </details>
+                  !filling &&
+                  field("date", "Datum", "date")}
+                {draft.kind == "Zapis" &&
+                  !filling &&
+                  field("time", "Čas", "time")}
+                {draft.kind == "Zapis" &&
+                  !filling &&
+                  field("minutes", "Minute", "number")}
+                <fieldset>
+                  <legend>Počutje</legend>
+                  <div className="picks">
+                    {moods.map((mood, i) => (
+                      <label key={mood} className="pick">
+                        <input
+                          type="radio"
+                          name="mood"
+                          checked={draft.mood == mood}
+                          onChange={() => change({ mood })}
+                        />
+                        <i>{faces[i]}</i>
+                        {mood}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                {area("notes", "Opažanja")}
+                {area("response", "Odziv otroka")}
+                {area("good", "Kaj je šlo dobro")}
+                {area("hard", "Izzivi")}
+                {area("next", "Predlog za naslednjič")}
+              </details>
+            )}
           </>
         )}
         {admin && (
@@ -472,16 +487,20 @@ export function EntryForm({
         )}
         <div className="sheet-foot">
           <p role="alert">{message}</p>
-          {isEntry && !filling && !previous && draft.title.trim() && (
-            <button type="button" onClick={saveTemplate}>
-              Shrani kot predlogo
-            </button>
-          )}
+          {isEntry &&
+            !filling &&
+            !proposing &&
+            !previous &&
+            draft.title.trim() && (
+              <button type="button" onClick={saveTemplate}>
+                Shrani kot predlogo
+              </button>
+            )}
           <button
             className="primary"
             disabled={busy || (!draft.category && draft.kind != "Komentar")}
           >
-            Shrani
+            {proposing ? "Pošlji predlog" : "Shrani"}
           </button>
         </div>
       </form>

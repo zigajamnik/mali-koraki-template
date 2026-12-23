@@ -13,7 +13,7 @@ service cloud.firestore {
  allow get: if (google() && id==email()) || admin();
  allow list: if admin();
  allow delete: if admin() && id!=email();
- allow create,update: if admin() && id!=email() && incoming().keys().hasOnly(['role','name','relation','children','active','updated','family','photos','categories']) && incoming().get('categories',[]) is list && incoming().get('family',true) is bool && incoming().get('photos',true) is bool && incoming().role in ['Administrator','Urednik','Bralec','Izvajalec'] && incoming().children is list && incoming().active is bool && incoming().name is string;
+ allow create,update: if admin() && id!=email() && incoming().keys().hasOnly(['role','name','relation','children','active','updated','family','photos','categories','propose']) && incoming().get('propose',false) is bool && incoming().get('categories',[]) is list && incoming().get('family',true) is bool && incoming().get('photos',true) is bool && incoming().role in ['Administrator','Urednik','Bralec','Izvajalec'] && incoming().children is list && incoming().active is bool && incoming().name is string;
  }
  match /personal/{uid} {
  allow get: if active() && uid==request.auth.uid;
@@ -62,7 +62,8 @@ service cloud.firestore {
  function open(p,d){return (p.role!='Izvajalec' || 'categories' in p) && clear(p,d);}
  function sees(d){let p=me(); return google() && p.active==true && (p.role=='Administrator' || (c in p.children && (assigned(d) || shared(d) || open(p,d))));}
  function filled(d,o,p){return c in p.children && assigned(o) && assigned(d) && d.uid==request.auth.uid && d.author==p.name && d.created==o.created
- && o.kind in ['Načrt','Zapis'] && d.kind=='Zapis' && d.category==o.category && d.date==o.date && d.parent==o.parent && d.audience==o.audience && d.get('viewers',[])==o.get('viewers',[]);}
+ && o.kind in ['Načrt','Zapis'] && !(o.get('status','') in ['Predlog','Zavrnjen']) && d.kind=='Zapis' && d.category==o.category && d.date==o.date && d.parent==o.parent && d.audience==o.audience && d.get('viewers',[])==o.get('viewers',[]);}
+ function proposing(d){let p=me(); return current(p) && p.role=='Izvajalec' && p.get('propose',false)==true && d.kind=='Načrt' && d.status=='Predlog' && assigned(d) && d.uid==request.auth.uid && d.author==p.name && d.audience=='Družina' && d.get('viewers',[]).size()==0 && d.history.size()==0 && d.photos.size()==0 && d.parent=='' && d.get('milestones',{}).size()==0 && reactions(d).size()==0;}
  function commentable(d){return d.kind!='Komentar' || follows(d,get(item(d.parent)).data);}
  function follows(d,p){return d.category==p.category && (d.audience=='Družina' || p.audience=='Vsi');}
  function changeable(d,o){let p=me(); return google() && p.active==true
@@ -99,7 +100,7 @@ service cloud.firestore {
  function filler(d){let p=me(); return current(p) && d.uid==request.auth.uid && assigned(d);}
  allow get: if sees(resource.data) || (resource==null && member(c));
  allow list: if sees(resource.data);
- allow create: if writable() && valid(incoming()) && (admin() || (mine(incoming()) && commentable(incoming()) && (incoming().audience=='Vsi' || incoming().kind=='Komentar') && incoming().author==me().name && incoming().get('assignee','')=='' && incoming().get('viewers',[]).size()==0 && incoming().history.size()==0 && reactions(incoming()).size()==0));
+ allow create: if writable() && valid(incoming()) && (admin() || (me().role=='Izvajalec' ? proposing(incoming()) : (mine(incoming()) && commentable(incoming()) && (incoming().audience=='Vsi' || incoming().kind=='Komentar') && incoming().author==me().name && incoming().get('assignee','')=='' && incoming().get('viewers',[]).size()==0 && incoming().history.size()==0 && reactions(incoming()).size()==0)));
  allow create: if writable() && restored(incoming());
  allow update: if resource.data.kind=='Cilj' && ticked(incoming(),resource.data) && writable();
  allow update: if reacted(incoming(),resource.data) && sees(resource.data) && writable();

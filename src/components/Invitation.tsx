@@ -2,6 +2,14 @@ import { useState } from "react";
 import { Copy, Mail } from "lucide-react";
 import { Modal } from "./Modal";
 
+/** Pripravljeno sporočilo v uporabnikovem e-poštnem programu. */
+export const mailLink = (address: string, subject: string, body: string) =>
+  "mailto:" +
+  encodeURIComponent(address).replace("%40", "@") +
+  "?subject=" +
+  encodeURIComponent(subject) +
+  "&body=" +
+  encodeURIComponent(body);
 export function Invitation({
   address,
   close,
@@ -23,13 +31,7 @@ export function Invitation({
     "",
     "Lep pozdrav",
   ].join("\r\n");
-  const link =
-    "mailto:" +
-    encodeURIComponent(address).replace("%40", "@") +
-    "?subject=" +
-    encodeURIComponent(subject) +
-    "&body=" +
-    encodeURIComponent(body);
+  const link = mailLink(address, subject, body);
   return (
     <Modal
       label="Vabilo"

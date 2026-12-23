@@ -1,4 +1,12 @@
-import { iso, kindNames, shift, type Category, type Item } from "../model";
+import {
+  isProposal,
+  isRejected,
+  iso,
+  kindNames,
+  shift,
+  type Category,
+  type Item,
+} from "../model";
 
 const weekdays = ["Pon", "Tor", "Sre", "Čet", "Pet", "Sob", "Ned"];
 /** Koliko vnosov pokaže mesečni pogled v enem dnevu, preostale prešteje. */
@@ -71,12 +79,19 @@ export function Calendar({
                   <button
                     type="button"
                     key={id}
-                    className={x.kind == "Načrt" ? "event planned" : "event"}
+                    className={[
+                      "event",
+                      x.kind == "Načrt" && "planned",
+                      isProposal(x) && "proposal",
+                      isRejected(x) && "rejected",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
                     style={{
                       borderColor: color,
                       ...(x.kind != "Načrt" && { background: color + "30" }),
                     }}
-                    title={`${kindNames[x.kind]}: ${x.time} ${x.title}`}
+                    title={`${isProposal(x) ? "Predlog" : isRejected(x) ? "Zavrnjen predlog" : kindNames[x.kind]}: ${x.time} ${x.title}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       open(day, id);

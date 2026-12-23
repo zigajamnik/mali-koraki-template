@@ -72,6 +72,7 @@ export function PeopleSettings({
             children: data.getAll("kid"),
             role,
             ...(!everything && { categories }),
+            ...(guest && data.has("propose") && { propose: true }),
             family: data.has("family"),
             photos: data.has("photos"),
           },
@@ -191,6 +192,11 @@ export function PeopleSettings({
             )}
           </div>
         </fieldset>
+        <div className="wide for-guests">
+          <div className="chips">
+            {check("propose", "Lahko predlaga termine", !!person?.propose)}
+          </div>
+        </div>
         <fieldset className="wide">
           <legend>Dodatno</legend>
           <div className="chips">

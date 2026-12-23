@@ -1,5 +1,14 @@
 import { useEffect, useRef } from "react";
-import { blank, fmt, iso, type Category, type Item, type List } from "../model";
+import {
+  blank,
+  fmt,
+  isProposal,
+  isRejected,
+  iso,
+  type Category,
+  type Item,
+  type List,
+} from "../model";
 import { ImageView } from "./Photos";
 import { Reactions, SocialSummary } from "./Reactions";
 
@@ -11,6 +20,8 @@ export type EntryActions = {
   fill: (id: string, item: Item) => void;
   fills: (item: Item) => boolean;
   write: boolean;
+  /** Samo administrator odloča o predlaganih terminih. */
+  decide?: (id: string, item: Item, accept: boolean) => void;
   items: List<Item>;
   category: (item: Item) => Category | undefined;
   owns: (item: Item) => boolean;
@@ -63,9 +74,18 @@ export function EntryCard({
           <b>{item.title}</b>
           <small>
             {category?.name ?? item.category} · {item.author}{" "}
-            {item.kind == "Načrt" ? " · Termin" : ""}
-            {item.kind == "Načrt" && item.date < iso() ? " · ni izpolnjen" : ""}
-            {item.audience == "Družina" ? " · 🔒 Skrito" : ""}
+            {isProposal(item)
+              ? " · Predlog, čaka na potrditev"
+              : isRejected(item)
+                ? " · Zavrnjen predlog"
+                : item.kind == "Načrt"
+                  ? " · Termin" + (item.date < iso() ? " · ni izpolnjen" : "")
+                  : ""}
+            {item.audience == "Družina" &&
+            !isProposal(item) &&
+            !isRejected(item)
+              ? " · 🔒 Skrito"
+              : ""}
           </small>
           <SocialSummary item={item} comments={comments.length} />
         </span>
@@ -112,6 +132,19 @@ export function EntryCard({
             Komentiraj
           </button>
         )}
+        {actions.decide && isProposal(item) && (
+          <>
+            <button
+              className="primary"
+              onClick={() => actions.decide!(id, item, true)}
+            >
+              Potrdi
+            </button>
+            <button onClick={() => actions.decide!(id, item, false)}>
+              Zavrni
+            </button>
+          </>
+        )}
         {actions.fills(item) && !owns(item) && (
           <button className="primary" onClick={() => actions.fill(id, item)}>
             {item.kind == "Načrt" ? "Izpolni" : "Popravi"}
@@ -121,7 +154,7 @@ export function EntryCard({
           <>
             <button onClick={() => edit(item, id)}>Uredi</button>
             <button onClick={() => remove(id, item)}>Izbriši</button>
-            {item.kind == "Načrt" && (
+            {item.kind == "Načrt" && !isProposal(item) && !isRejected(item) && (
               <button onClick={() => edit({ ...item, kind: "Zapis" }, id)}>
                 Opravljeno
               </button>

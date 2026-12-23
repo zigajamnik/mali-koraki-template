@@ -25,6 +25,8 @@ import { describeError, UserError } from "./errors";
 import {
   blank,
   guestPerson,
+  isProposal,
+  isRejected,
   NEW_PERSON,
   canSee,
   compress,
@@ -47,7 +49,7 @@ import {
 import { Button } from "./components/ui/button";
 import { Calendar } from "./components/Calendar";
 import { CalendarImport } from "./components/CalendarImport";
-import { Invitation } from "./components/Invitation";
+import { Invitation, mailLink } from "./components/Invitation";
 import { EntryCard, type EntryActions } from "./components/EntryCard";
 import { EntryForm, type NewPerson } from "./components/EntryForm";
 import { MinutesChart } from "./components/MinutesChart";
@@ -104,6 +106,7 @@ export function Diary({
   const today = iso(),
     admin = me.role == "Administrator",
     write = admin || me.role == "Urednik",
+    proposer = me.role == "Izvajalec" && !!me.propose,
     viewer = { ...me, email },
     allPhotos = admin || me.photos !== false;
   const [page, setPage] = useState(pageFromUrl),
@@ -146,6 +149,8 @@ export function Diary({
     [news, setNews] = useState<Novelty[]>([]),
     [focus, setFocus] = useState(""),
     [invite, setInvite] = useState(""),
+    [proposals, setProposals] = useState<List<Item>>({}),
+    [decided, setDecided] = useState<{ link: string; text: string }>(),
     [undo, setUndo] = useState<{ id: string; title: string }>();
   const { mode, theme, idle } = preferences;
   const setMode = (mode: string) => setPreferences({ ...preferences, mode });
@@ -280,6 +285,13 @@ export function Diary({
       live = false;
     };
   }, [revision]);
+  useEffect(() => {
+    setProposals({});
+    if (!admin || !selected) return;
+    return api.watchProposals(base, setProposals, (reason) =>
+      setMessage(describeError(reason)),
+    );
+  }, [selected, revision]);
   useEffect(() => {
     let live = true;
     setRanged({});
@@ -474,6 +486,8 @@ export function Diary({
     !admin &&
     !!x &&
     x.assignee == email &&
+    !isProposal(x) &&
+    !isRejected(x) &&
     (x.kind == "Načrt" || x.kind == "Zapis");
   function edit(item: Item, id = "") {
     setMessage("");
@@ -489,7 +503,7 @@ export function Diary({
         audience,
         category:
           (parent ?? item).category ||
-          allowed.categories.find((c) => c.active)?.id ||
+          (proposer ? options : allowed).categories.find((c) => c.active)?.id ||
           "",
       },
     });
@@ -567,6 +581,11 @@ export function Diary({
               (admin && audienceChanged ? next.audience : v.audience) ??
               "Družina",
           };
+    if (proposer && !previous) {
+      next.status = "Predlog";
+      next.assignee = email;
+      next.audience = "Družina";
+    }
     let invited = "";
     if (next.assignee == NEW_PERSON) {
       const added = await addPerson(person);
@@ -584,6 +603,33 @@ export function Diary({
     if (invited) setInvite(invited);
   }
   const goalIds = () => goals.map(([k]) => k);
+  /** Administrator potrdi ali zavrne predlagani termin. */
+  const decide = (id: string, item: Item, accept: boolean) =>
+    act(async () => {
+      const { updated: _, ...data } = item;
+      await api.saveItem(
+        base + "/" + id,
+        {
+          ...data,
+          status: accept ? "Načrtovan" : "Zavrnjen",
+          audience: accept ? "Vsi" : "Družina",
+          history: revise(item, uid, me.name),
+        },
+        item,
+        {},
+        {},
+        goalIds(),
+      );
+      if (item.assignee)
+        setDecided({
+          text: accept ? "Termin je potrjen." : "Predlog je zavrnjen.",
+          link: mailLink(
+            item.assignee,
+            accept ? "Termin je potrjen" : "Termin ni potrjen",
+            `Pozdravljeni,\r\n\r\ntermin »${item.title}« (${fmt(item.date)} ${item.time}) ${accept ? "je potrjen" : "žal ni potrjen"}.\r\n\r\nLep pozdrav`,
+          ),
+        });
+    });
   function remove(id: string, item: Item) {
     const lost = goals.some(([k]) => k == item.parent) && item.gain;
     const note = lost ? " Cilju se odšteje " + lost + " %." : "";
@@ -663,6 +709,7 @@ export function Diary({
     fill: (id, item) => edit({ ...item, kind: "Zapis" }, id),
     fills,
     write,
+    decide: admin ? decide : undefined,
     items,
     category: findCategory,
     owns,
@@ -813,7 +860,7 @@ export function Diary({
             ))}
           </select>
           {api.demo && <small>DEMO</small>}
-          {write && child && (
+          {(write || proposer) && child && (
             <Button
               className="appointment"
               onClick={() =>
@@ -821,7 +868,7 @@ export function Diary({
               }
             >
               <CalendarDays />
-              Termin
+              {proposer ? "Predlagaj termin" : "Termin"}
             </Button>
           )}
           {write && child && (
@@ -977,6 +1024,28 @@ export function Diary({
             }
           />
         )}
+        {page == "pregled" && admin && Object.keys(proposals).length > 0 && (
+          <article>
+            <h2>Predlogi terminov</h2>
+            {list(
+              Object.entries(proposals).sort(([, a], [, b]) =>
+                (a.date + a.time).localeCompare(b.date + b.time),
+              ),
+            )}
+          </article>
+        )}
+        {page == "pregled" &&
+          proposer &&
+          rows.some(([, x]) => isProposal(x) || isRejected(x)) && (
+            <article>
+              <h2>Moji predlogi</h2>
+              {list(
+                rows
+                  .filter(([, x]) => isProposal(x) || isRejected(x))
+                  .reverse(),
+              )}
+            </article>
+          )}
         {page == "pregled" &&
           rows.some(([, x]) => x.kind == "Načrt" && fills(x)) && (
             <article>
@@ -1143,6 +1212,15 @@ export function Diary({
           />
         )}
         {invite && <Invitation address={invite} close={() => setInvite("")} />}
+        {decided && (
+          <div className="toast" role="status">
+            {decided.text}
+            <a href={decided.link}>Obvesti po e-pošti</a>
+            <button aria-label="Skrij" onClick={() => setDecided(undefined)}>
+              <X />
+            </button>
+          </div>
+        )}
         {undo && (
           <div className="toast" role="status">
             »{undo.title}« je v košu.
@@ -1187,6 +1265,7 @@ export function Diary({
             advanced={preferences.advanced}
             {...{ admin, busy, message }}
             filling={fills(draft.previous)}
+            proposing={proposer && !draft.previous}
             assignees={Object.entries(people)
               .filter(
                 ([, p]) =>
@@ -1204,7 +1283,7 @@ export function Diary({
                   p.children.includes(selected),
               )
               .map(([value, p]) => ({ value, label: p.name }))}
-            options={allowed}
+            options={proposer ? options : allowed}
             viewers={(item) =>
               Object.entries(people)
                 .filter(

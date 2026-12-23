@@ -33,6 +33,7 @@ import {
   runTransaction,
 } from "firebase/firestore";
 import {
+  isProposal,
   seed,
   demoPerson,
   defaults,
@@ -510,6 +511,35 @@ export async function saveItem(
         tx.set(doc(store, key), { ...value, updated: serverTimestamp() });
       else tx.delete(doc(store, key));
   });
+}
+/** Vsi čakajoči predlogi terminov, tudi daleč v prihodnosti. */
+export function watchProposals(
+  path: string,
+  cb: (rows: List<Item>) => void,
+  fail: (reason: unknown) => void,
+) {
+  if (!db) {
+    void list<Item>(path).then((rows) =>
+      cb(
+        Object.fromEntries(
+          Object.entries(rows).filter(([, x]) => isProposal(x)),
+        ),
+      ),
+    );
+    return () => {};
+  }
+  return onSnapshot(
+    query(collection(db, path), where("status", "==", "Predlog")),
+    (s) =>
+      cb(
+        Object.fromEntries(
+          s.docs
+            .map((d) => [d.id, d.data() as Item] as const)
+            .filter(([, x]) => isProposal(x)),
+        ),
+      ),
+    fail,
+  );
 }
 /** Nastavi ali odstrani lasten odziv, ne da bi se dotaknil preostalega zapisa. */
 export async function react(path: string, uid: string, reaction?: Reaction) {

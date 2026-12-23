@@ -12,7 +12,14 @@ export type Person = {
   family?: boolean;
   /** Vidi tuje fotografije zapisov. Brez polja velja da. */
   photos?: boolean;
+  /** Izvajalec lahko predlaga termine, ki jih potrdi administrator. */
+  propose?: boolean;
 };
+/** Predlagan termin, ki še čaka na odločitev administratorja. */
+export const isProposal = (x: Item) =>
+  x.kind == "Načrt" && x.status == "Predlog";
+export const isRejected = (x: Item) =>
+  x.kind == "Načrt" && x.status == "Zavrnjen";
 /** Vrednost polja »Dodeli osebi«, dokler nova oseba še ni shranjena. */
 export const NEW_PERSON = "+";
 /** Nova oseba z najmanjšim dostopom: vidi samo svoje termine. */

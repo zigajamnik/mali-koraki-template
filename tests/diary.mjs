@@ -651,3 +651,56 @@ test("an assignee fills only their appointment and sees only what is opened", as
   );
   await assertFails(deleteDoc(doc(guest, path)));
 });
+
+test("a permitted assignee proposes an appointment that only the admin decides", async () => {
+  const mail = "guest@example.test";
+  await seedItem();
+  const own = root + "/items/p";
+  const proposal = item("guest", {
+    kind: "Načrt",
+    status: "Predlog",
+    category: "Terapija",
+    audience: "Družina",
+    assignee: mail,
+  });
+  const send = (extra) =>
+    setDoc(doc(guest, own), stamped({ ...proposal, ...extra }));
+  await assertFails(send({}));
+  await bypass((db) =>
+    updateDoc(doc(db, "allowedUsers/" + mail), { propose: true }),
+  );
+  await assertFails(send({ status: "Načrtovan" }));
+  await assertFails(send({ audience: "Vsi" }));
+  await assertFails(send({ assignee: "other@example.test" }));
+  await assertSucceeds(send({}));
+  const fill = () =>
+    setDoc(
+      doc(guest, own),
+      stamped({
+        ...proposal,
+        kind: "Zapis",
+        history: revise(proposal, "guest", "guest"),
+      }),
+    );
+  await assertFails(fill());
+  await assertFails(send({ status: "Načrtovan" }));
+  await assertSucceeds(
+    getDocs(
+      query(
+        collection(admin, root + "/items"),
+        where("status", "==", "Predlog"),
+      ),
+    ),
+  );
+  await assertSucceeds(
+    setDoc(
+      doc(admin, own),
+      stamped({
+        ...proposal,
+        status: "Načrtovan",
+        audience: "Vsi",
+        history: revise(proposal, "admin", "admin"),
+      }),
+    ),
+  );
+});

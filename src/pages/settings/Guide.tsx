@@ -43,6 +43,15 @@ const sections: { title: string; points: string[] }[] = [
     ],
   },
   {
+    title: "Predlogi terminov",
+    points: [
+      "Izvajalcu lahko v Osebah vklopiš »Lahko predlaga termine«. Na vrhu dobi gumb »Predlagaj termin«.",
+      "Predlog vidita predlagatelj in družina z vpogledom v skrite zapise. Administrator ga na Pregledu potrdi ali zavrne.",
+      "Potrjen predlog postane običajen termin. Zavrnjenega predlagatelj vidi kot zavrnjenega, administrator ga lahko izbriše.",
+      "E-pošta se ne pošlje samodejno. Po odločitvi klikni »Obvesti po e-pošti«, da pripraviš sporočilo.",
+    ],
+  },
+  {
     title: "Uvoz iz Google koledarja",
     points: [
       "Na Koledarju klikni »Uvozi iz Google koledarja«. Uvaža lahko samo administrator, iz svojega Google računa.",

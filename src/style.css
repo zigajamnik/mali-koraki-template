@@ -1782,3 +1782,23 @@ header button.appointment + button {
   font-size: 12px;
   opacity: 0.7;
 }
+.calendar .event.proposal {
+  border-style: dotted;
+  font-style: italic;
+}
+.calendar .event.rejected {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.toast a {
+  color: #fff;
+  font-weight: 650;
+  text-decoration: underline;
+}
+main details > summary > span {
+  min-width: 0;
+}
+main details > summary > small:last-child {
+  flex: none;
+  white-space: nowrap;
+}
