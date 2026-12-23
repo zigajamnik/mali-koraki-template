@@ -1,5 +1,11 @@
 # Spremembe
 
+## 0.7.1
+
+- Dnevnik je razdeljen po dnevih; nepregledani zapisi so poudarjeni, na voljo je filter »Samo novo«.
+- Preglednejši gumbi na zapisu, posebej označeni predlogi terminov in prenovljen seznam novosti.
+- Čakajoči predlogi so na vrhu Pregleda z gumboma Potrdi in Zavrni.
+
 ## 0.7.0
 
 Pravila Firestore posodobite pred aplikacijo.

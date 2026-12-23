@@ -65,6 +65,7 @@ const sections: { title: string; points: string[] }[] = [
     title: "Novosti, osnutki in koš",
     points: [
       "Pregled pokaže, kaj je novega od zadnjega obiska: zapise, komentarje, termine in odzive na tvoje vnose.",
+      "Nepregledan zapis ima rdeč rob in značko. Ko ga odpreš, velja za videnega. V Dnevniku lahko pokažeš samo novo ali označiš vse kot videno.",
       "Neshranjen vnos se sproti shrani kot osnutek, brez fotografij. Vidi ga samo njegov avtor.",
       "Izbrisani vnosi gredo v koš za 30 dni. Administrator vidi ves koš, drugi samo svojega. Starejše odstrani administratorjev brskalnik ob obisku.",
     ],

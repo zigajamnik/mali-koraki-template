@@ -1,4 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  Copy,
+  MessageCircle,
+  Pencil,
+  PencilLine,
+  Trash2,
+  X,
+} from "lucide-react";
 import {
   blank,
   fmt,
@@ -20,6 +29,11 @@ export type EntryActions = {
   fill: (id: string, item: Item) => void;
   fills: (item: Item) => boolean;
   write: boolean;
+  /** Oznaka za zapis z novostjo, ki je oseba še ni videla. */
+  fresh: (id: string) => string | undefined;
+  seen: (id: string) => void;
+  /** Komentarji po tem času so v odprtem novem zapisu označeni. */
+  since: string;
   /** Samo administrator odloča o predlaganih terminih. */
   decide?: (id: string, item: Item, accept: boolean) => void;
   items: List<Item>;
@@ -54,13 +68,37 @@ export function EntryCard({
     .filter(([, v]) => v.kind != "Komentar")
     .sort(([, a], [, b]) => b.date.localeCompare(a.date));
   const card = useRef<HTMLDetailsElement>(null);
+  const fresh = actions.fresh(id);
+  // Po odprtju zapis velja za videnega, oznaka pa ostane, dokler je na zaslonu.
+  const [opened, setOpened] = useState<string>();
+  const novelty = fresh ?? opened;
+  const proposal = isProposal(item),
+    rejected = isRejected(item),
+    planned = item.kind == "Načrt" && !proposal && !rejected;
   useEffect(() => {
     if (!focused || !card.current) return;
     card.current.open = true;
     card.current.scrollIntoView({ block: "center" });
   }, [focused]);
   return (
-    <details ref={card}>
+    <details
+      ref={card}
+      className={[
+        "entry",
+        fresh && "fresh",
+        proposal && "proposal",
+        rejected && "rejected",
+        planned && "planned",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      onToggle={(e) => {
+        if (e.currentTarget !== e.target || !e.currentTarget.open || !fresh)
+          return;
+        setOpened(fresh);
+        actions.seen(id);
+      }}
+    >
       <summary>
         <i
           style={{
@@ -73,26 +111,30 @@ export function EntryCard({
         <span>
           <b>{item.title}</b>
           <small>
-            {category?.name ?? item.category} · {item.author}{" "}
-            {isProposal(item)
-              ? " · Predlog, čaka na potrditev"
-              : isRejected(item)
-                ? " · Zavrnjen predlog"
-                : item.kind == "Načrt"
-                  ? " · Termin" + (item.date < iso() ? " · ni izpolnjen" : "")
-                  : ""}
-            {item.audience == "Družina" &&
-            !isProposal(item) &&
-            !isRejected(item)
-              ? " · 🔒 Skrito"
-              : ""}
+            {category?.name ?? item.category} · {item.author}
           </small>
+          <span className="badges">
+            {novelty && <em className="new">{novelty}</em>}
+            {proposal && <em className="ask">Predlog · čaka na potrditev</em>}
+            {rejected && <em className="no">Zavrnjen predlog</em>}
+            {planned && <em className="term">Termin</em>}
+            {planned && item.date < iso() && (
+              <em className="late">ni izpolnjen</em>
+            )}
+            {item.audience == "Družina" && !proposal && !rejected && (
+              <em>🔒 Skrito</em>
+            )}
+          </span>
           <SocialSummary item={item} comments={comments.length} />
         </span>
         <small>
           {item.date == iso() ? "Danes" : fmt(item.date)} {item.time}
-          <br />
-          {item.minutes || "–"} min
+          {item.minutes > 0 && (
+            <>
+              <br />
+              {item.minutes} min
+            </>
+          )}
         </small>
       </summary>
       <p className="whitespace-pre-line">{item.details}</p>
@@ -122,66 +164,90 @@ export function EntryCard({
         );
       })}
       <Reactions item={item} uid={uid} react={(emoji) => react(id, emoji)} />
-      <div className="flex flex-wrap gap-2">
-        {actions.comment && item.kind != "Cilj" && (
-          <button
-            onClick={() =>
-              edit({ ...blank("Komentar", item.date), parent: id })
-            }
-          >
-            Komentiraj
-          </button>
-        )}
-        {actions.decide && isProposal(item) && (
+      <div className="entry-actions">
+        {actions.decide && proposal && (
           <>
             <button
               className="primary"
               onClick={() => actions.decide!(id, item, true)}
             >
+              <Check />
               Potrdi
             </button>
             <button onClick={() => actions.decide!(id, item, false)}>
+              <X />
               Zavrni
             </button>
           </>
         )}
         {actions.fills(item) && !owns(item) && (
           <button className="primary" onClick={() => actions.fill(id, item)}>
+            <PencilLine />
             {item.kind == "Načrt" ? "Izpolni" : "Popravi"}
           </button>
         )}
-        {owns(item) && (
-          <>
-            <button onClick={() => edit(item, id)}>Uredi</button>
-            <button onClick={() => remove(id, item)}>Izbriši</button>
-            {item.kind == "Načrt" && !isProposal(item) && !isRejected(item) && (
-              <button onClick={() => edit({ ...item, kind: "Zapis" }, id)}>
-                Opravljeno
-              </button>
-            )}
-          </>
-        )}
-        {write && item.kind != "Cilj" && (
+        {owns(item) && planned && (
           <button
-            onClick={() =>
-              edit({
-                ...item,
-                date: iso(),
-                photos: [],
-                gain: undefined,
-                assignee: undefined,
-                history: [],
-                reactions: undefined,
-                updated: undefined,
-              })
-            }
+            className="primary"
+            onClick={() => edit({ ...item, kind: "Zapis" }, id)}
           >
-            Podvoji
+            <Check />
+            Opravljeno
           </button>
         )}
+        {actions.comment && item.kind != "Cilj" && (
+          <button
+            onClick={() =>
+              edit({ ...blank("Komentar", item.date), parent: id })
+            }
+          >
+            <MessageCircle />
+            Komentiraj
+          </button>
+        )}
+        <span className="more">
+          {owns(item) && (
+            <button onClick={() => edit(item, id)}>
+              <Pencil />
+              Uredi
+            </button>
+          )}
+          {write && item.kind != "Cilj" && (
+            <button
+              onClick={() =>
+                edit({
+                  ...item,
+                  date: iso(),
+                  photos: [],
+                  gain: undefined,
+                  assignee: undefined,
+                  history: [],
+                  reactions: undefined,
+                  updated: undefined,
+                })
+              }
+            >
+              <Copy />
+              Podvoji
+            </button>
+          )}
+          {owns(item) && (
+            <button className="remove" onClick={() => remove(id, item)}>
+              <Trash2 />
+              Izbriši
+            </button>
+          )}
+        </span>
       </div>
       {comments.map(([key, comment]) => (
-        <div className="comment" key={key}>
+        <div
+          className={
+            novelty && comment.uid != uid && comment.created > actions.since
+              ? "comment new"
+              : "comment"
+          }
+          key={key}
+        >
           <small>
             <b>{comment.author}</b>
             {comment.created && " · " + fmt(comment.created)}

@@ -54,6 +54,7 @@ import { EntryCard, type EntryActions } from "./components/EntryCard";
 import { EntryForm, type NewPerson } from "./components/EntryForm";
 import { MinutesChart } from "./components/MinutesChart";
 import { findNews, News, type Novelty } from "./components/News";
+import { Proposals } from "./components/Proposals";
 import { Select } from "./components/Select";
 import { Trash } from "./components/Trash";
 import { GalleryPage, Lightbox } from "./pages/GalleryPage";
@@ -148,6 +149,7 @@ export function Diary({
   const [personal, setPersonal] = useState<Personal>(),
     [news, setNews] = useState<Novelty[]>([]),
     [focus, setFocus] = useState(""),
+    [onlyNew, setOnlyNew] = useState(false),
     [invite, setInvite] = useState(""),
     [proposals, setProposals] = useState<List<Item>>({}),
     [decided, setDecided] = useState<{ link: string; text: string }>(),
@@ -179,6 +181,7 @@ export function Diary({
     setZoom("");
     setMessage("");
     setFocus("");
+    setOnlyNew(false);
     setUndo(undefined);
   }
   function go(id: string) {
@@ -380,8 +383,37 @@ export function Diary({
       setMessage(describeError(reason));
     }
   }
+  const seen = personal?.seen ?? {};
+  // Novost velja za videno, ko osebi zapis že enkrat pokažemo odprt.
+  const unread = news.filter((n) => !(seen[selected + "/" + n.id] >= n.at));
+  const markSeen = (id: string) => {
+    if (unread.some((n) => n.id == id))
+      keep({
+        seen: { ...seen, [selected + "/" + id]: new Date().toISOString() },
+      });
+  };
+  const markAll = () =>
+    keep({
+      seen: {
+        ...Object.fromEntries(
+          Object.entries(seen).filter(
+            ([key]) => !key.startsWith(selected + "/"),
+          ),
+        ),
+        [selected]: new Date().toISOString(),
+      },
+    });
+  const freshness = (id: string) => {
+    const mine = unread.filter((n) => n.id == id);
+    if (!mine.length) return;
+    if (mine.some((n) => n.id == n.key)) return "Novo";
+    return mine.some((n) => n.type == "Komentar")
+      ? "Nov komentar"
+      : "Nov odziv";
+  };
   /** Odpre zapis na dnevniku, tudi če ni v trenutno izbranem obdobju. */
   async function openEntry(id: string) {
+    markSeen(id);
     try {
       const item =
         items[id] ?? (await api.read<Item | undefined>(base + "/" + id));
@@ -710,6 +742,9 @@ export function Diary({
     fills,
     write,
     decide: admin ? decide : undefined,
+    fresh: freshness,
+    seen: markSeen,
+    since,
     items,
     category: findCategory,
     owns,
@@ -734,6 +769,27 @@ export function Diary({
     ) : (
       <p>V tem izboru še ni aktivnosti.</p>
     );
+  const shownDiary = onlyNew ? rows.filter(([id]) => freshness(id)) : rows;
+  const byDay = (entries: [string, Item][]) => {
+    const days: [string, [string, Item][]][] = [];
+    for (const entry of entries) {
+      const last = days[days.length - 1];
+      if (last && last[0] == entry[1].date) last[1].push(entry);
+      else days.push([entry[1].date, [entry]]);
+    }
+    return days;
+  };
+  const dayName = (day: string) =>
+    day == today
+      ? "Danes"
+      : day == shift(today, -1)
+        ? "Včeraj"
+        : new Date(day + "T12:00:00").toLocaleDateString("sl-SI", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          });
   function choosePeriod(name: string) {
     const month = today.slice(0, 7) + "-01",
       week = monday(today);
@@ -803,9 +859,9 @@ export function Diary({
             >
               <Icon />
               {title}
-              {id == "pregled" && news.length > 0 && (
-                <span className="count" aria-label={news.length + " novosti"}>
-                  {news.length}
+              {id == "pregled" && unread.length > 0 && (
+                <span className="count" aria-label={unread.length + " novosti"}>
+                  {unread.length}
                 </span>
               )}
             </button>
@@ -904,6 +960,15 @@ export function Diary({
               Zavrzi
             </button>
           </article>
+        )}
+        {page == "pregled" && admin && (
+          <Proposals
+            rows={proposals}
+            categoryName={categoryName}
+            busy={busy}
+            decide={decide}
+            open={openEntry}
+          />
         )}
         {page == "pregled" ? (
           <section className="hero">
@@ -1011,28 +1076,7 @@ export function Diary({
           </div>
         )}
         {page == "pregled" && (
-          <News
-            news={news}
-            open={openEntry}
-            clear={() =>
-              keep({
-                seen: {
-                  ...personal?.seen,
-                  [selected]: new Date().toISOString(),
-                },
-              })
-            }
-          />
-        )}
-        {page == "pregled" && admin && Object.keys(proposals).length > 0 && (
-          <article>
-            <h2>Predlogi terminov</h2>
-            {list(
-              Object.entries(proposals).sort(([, a], [, b]) =>
-                (a.date + a.time).localeCompare(b.date + b.time),
-              ),
-            )}
-          </article>
+          <News news={unread} open={openEntry} clear={markAll} />
         )}
         {page == "pregled" &&
           proposer &&
@@ -1170,7 +1214,7 @@ export function Diary({
             )}
           </article>
         )}
-        {["dnevnik", "koledar"].includes(page) && (
+        {page == "koledar" && (
           <article>
             {calendar ? (
               <>
@@ -1188,6 +1232,39 @@ export function Diary({
               </>
             )}
           </article>
+        )}
+        {page == "dnevnik" && (
+          <section className="diary">
+            {(unread.length > 0 || onlyNew) && (
+              <div className="unread">
+                <b>Nepregledano: {unread.length}</b>
+                <button
+                  aria-pressed={onlyNew}
+                  onClick={() => setOnlyNew(!onlyNew)}
+                >
+                  Samo novo
+                </button>
+                <button
+                  onClick={() => {
+                    setOnlyNew(false);
+                    markAll();
+                  }}
+                >
+                  Označi vse kot videno
+                </button>
+              </div>
+            )}
+            {!shownDiary.length && <p>V tem izboru še ni aktivnosti.</p>}
+            {byDay(shownDiary.slice(0, limit)).map(([day, entries]) => (
+              <div key={day}>
+                <h3>{dayName(day)}</h3>
+                {list(entries)}
+              </div>
+            ))}
+            {limit < shownDiary.length && (
+              <button onClick={() => setLimit(limit + 20)}>Prikaži več</button>
+            )}
+          </section>
         )}
         {page == "dnevnik" && child && me.role != "Izvajalec" && (
           <Trash child={selected} {...{ uid, admin, revision, restore, act }} />
