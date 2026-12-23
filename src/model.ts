@@ -1,7 +1,8 @@
 import { UserError } from "./errors.ts";
 export type Person = {
   name: string;
-  role: "Administrator" | "Urednik" | "Bralec";
+  /** Izvajalec ne dodaja zapisov, ampak samo izpolni dodeljene termine. */
+  role: "Administrator" | "Urednik" | "Bralec" | "Izvajalec";
   children: string[];
   active: boolean;
   relation: string;
@@ -19,11 +20,15 @@ export const audienceNames: Record<Audience, string> = {
 };
 /** Enaka pogoja za vpogled preverijo pravila Firestore. */
 export const canSee = (
+  email: string,
   person: Person,
-  item: Pick<Item, "audience" | "category">,
+  item: Pick<Item, "audience" | "category" | "assignee" | "viewers">,
 ) =>
   person.role == "Administrator" ||
-  ((person.family !== false || item.audience == "Vsi") &&
+  item.assignee == email ||
+  !!item.viewers?.includes(email) ||
+  ((person.role != "Izvajalec" || !!person.categories) &&
+    (person.family !== false || item.audience == "Vsi") &&
     (!person.categories || person.categories.includes(item.category)));
 export type Profile = {
   deleting?: boolean;
@@ -54,10 +59,46 @@ export type Photo = {
   created: string;
 };
 export const reactionSet = ["❤️", "👏", "🎉", "😊", "💪"];
-export type Reaction = { emoji: string; name: string };
+export type Reaction = { emoji: string; name: string; at?: string };
+export type Milestone = {
+  title: string;
+  order: number;
+  /** Datum, ko je bil mejnik dosežen. Prazno pomeni, da še ni. */
+  done: string;
+  by: string;
+};
+export type Trashed = {
+  entry: Item;
+  uid: string;
+  by: string;
+  updated?: import("firebase/firestore").Timestamp;
+};
+/** Predloga vnaprej izpolni obrazec za nov zapis. */
+export type Template = { id: string; name: string } & Pick<
+  Item,
+  "title" | "category" | "minutes" | "details" | "notes" | "parent"
+>;
+export type SavedDraft = {
+  child: string;
+  id: string;
+  item: Partial<Item>;
+  /** Čas shranjene različice, ki se je urejala; prazno pri novem zapisu. */
+  base: number | null;
+};
+/** Podatki, ki jih vidi samo oseba sama. */
+export type Personal = {
+  /** Čas zadnjega pregleda novosti za vsakega otroka. */
+  seen?: Record<string, string>;
+  draft?: SavedDraft | null;
+  templates?: Template[];
+};
 export type Revision = { when: string; uid: string; by: string; text: string };
 export type Item = {
   kind: "Zapis" | "Načrt" | "Cilj" | "Komentar";
+  /** E-naslov osebe, ki ji je termin dodeljen. */
+  assignee?: string;
+  /** Osebe, ki jim je administrator odprl vpogled v ta zapis. */
+  viewers?: string[];
   date: string;
   title: string;
   category: string;
@@ -77,6 +118,11 @@ export type Item = {
   gain?: number;
   /** Pri cilju: ID zapisa, ki je nazadnje spremenil napredek. */
   source?: string;
+  /** Mejniki cilja in zadnji spremenjeni mejnik. */
+  milestones?: Record<string, Milestone>;
+  marked?: string;
+  /** Čas zadnjega odziva, po katerem najdemo novosti. */
+  reactedAt?: string;
   status: string;
   author: string;
   uid: string;
@@ -166,6 +212,35 @@ export const gainFor = (goal: string, item?: Item) =>
   item && item.parent == goal ? (item.gain ?? 0) : 0;
 export const clampProgress = (value: number) =>
   Math.min(100, Math.max(0, value));
+export const milestonesOf = (goal: Item) =>
+  Object.entries(goal.milestones ?? {}).sort(
+    ([, a], [, b]) => a.order - b.order,
+  );
+/**
+ * Potek napredka cilja po zapisih. Začne se s stanjem pred prvim zapisom in
+ * konča s trenutnim, zato ročne spremembe cilja premaknejo začetek krivulje.
+ */
+export function goalSeries(goal: Item, id: string, entries: Item[]) {
+  const steps = entries
+    .filter((x) => x.kind == "Zapis" && gainFor(id, x) > 0)
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  let value = clampProgress(
+    goal.progress - steps.reduce((sum, x) => sum + gainFor(id, x), 0),
+  );
+  const start = value;
+  const points = steps.map((x) => {
+    value = clampProgress(value + gainFor(id, x));
+    return { date: x.date, title: x.title, gain: x.gain!, value };
+  });
+  return { start, points };
+}
+/** Načrt v bazi ostaja zaradi starejših vnosov, v aplikaciji je to termin. */
+export const kindNames: Record<Item["kind"], string> = {
+  Zapis: "Zapis",
+  Načrt: "Termin",
+  Cilj: "Cilj",
+  Komentar: "Komentar",
+};
 export function blank(kind: Item["kind"], date = iso()): Item {
   return {
     kind,
@@ -245,6 +320,24 @@ export function seed() {
     parent: "a0",
     uid: "demo",
     author: "Ana Novak",
+  };
+  items.goal.milestones = {
+    a: { title: "Prepozna vse črke", order: 0, done: iso(), by: "Ana Novak" },
+    b: { title: "Prebere kratko poved", order: 1, done: "", by: "" },
+  };
+  for (const [id, gain] of [
+    ["a20", 10],
+    ["a10", 15],
+    ["a5", 5],
+  ] as const)
+    items[id].gain = gain;
+  items.fresh = {
+    ...blank("Komentar"),
+    title: "Danes je poslušal do konca.",
+    parent: "a5",
+    uid: "luka",
+    author: "Luka Kralj",
+    created: new Date().toISOString(),
   };
   return items;
 }

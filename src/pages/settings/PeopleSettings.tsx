@@ -9,6 +9,7 @@ import type { SettingsProps } from "../SettingsPage";
 const roles: [Person["role"], string][] = [
   ["Bralec", "Bralec – bere, komentira in se odziva"],
   ["Urednik", "Urednik – tudi piše v dnevnik"],
+  ["Izvajalec", "Izvajalec – izpolnjuje samo dodeljene termine"],
   ["Administrator", "Administrator – vidi in ureja vse"],
 ];
 export function PeopleSettings({
@@ -26,6 +27,8 @@ export function PeopleSettings({
   /** Kratek opis dostopa, da ga ni treba iskati v obrazcu. */
   function access(person: Person) {
     if (person.role == "Administrator") return "Vidi vse";
+    if (person.role == "Izvajalec" && !person.categories?.length)
+      return "Samo dodeljeni termini";
     const children = person.children
       .map((id) => profiles[id]?.name)
       .filter(Boolean);
@@ -42,13 +45,16 @@ export function PeopleSettings({
     const data = new FormData(form);
     const address = String(data.get("email")).trim().toLowerCase();
     const role = String(data.get("role"));
-    const everything = data.has("everything") || role == "Administrator";
+    const guest = role == "Izvajalec";
+    // Izvajalcu so kategorije le neobvezen vpogled, zato jih vedno shranimo.
+    const everything =
+      !guest && (data.has("everything") || role == "Administrator");
     const categories = data.getAll("category").map(String);
     if (!id && (people[address] || address == email)) {
       setMessage("Ta naslov že obstaja. Uredite obstoječega uporabnika.");
       return;
     }
-    if (!everything && !categories.length) {
+    if (!everything && !guest && !categories.length) {
       setMessage(
         "Izberite kategorije, ki jih oseba vidi, ali »Vse kategorije«.",
       );
@@ -156,7 +162,14 @@ export function PeopleSettings({
           </div>
         </fieldset>
         <fieldset className="wide access">
-          <legend>Katere kategorije vidi in vanje piše</legend>
+          <legend>
+            <span className="for-writers">
+              Katere kategorije vidi in vanje piše
+            </span>
+            <span className="for-guests">
+              Dodaten vpogled v kategorije (neobvezno)
+            </span>
+          </legend>
           <div className="chips">
             {check(
               "everything",

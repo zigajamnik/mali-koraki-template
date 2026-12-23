@@ -25,7 +25,7 @@ import assert from "node:assert/strict";
 import { blank, revise } from "../src/model.ts";
 import { restoreGroups } from "../src/restore.ts";
 
-let env, admin, editor, other, reader, stranger, teacher, physio;
+let env, admin, editor, other, reader, stranger, teacher, physio, guest;
 const root = "children/k";
 const path = root + "/items/x";
 const item = (owner, extra = {}) => ({
@@ -50,7 +50,7 @@ const user = (id) =>
 
 before(async () => {
   env = await initializeTestEnvironment({ projectId: "demo-koraki-diary" });
-  [admin, editor, other, reader, stranger, teacher, physio] = [
+  [admin, editor, other, reader, stranger, teacher, physio, guest] = [
     "admin",
     "editor",
     "other",
@@ -58,6 +58,7 @@ before(async () => {
     "stranger",
     "teacher",
     "physio",
+    "guest",
   ].map(user);
 });
 after(() => env.cleanup());
@@ -70,6 +71,7 @@ beforeEach(async () => {
       ["other", "Urednik", ["k"]],
       ["reader", "Bralec", ["k"]],
       ["stranger", "Urednik", ["z"]],
+      ["guest", "Izvajalec", ["k"], { family: false, categories: [] }],
       ["teacher", "Urednik", ["k"], { family: false, photos: false }],
       [
         "physio",
@@ -193,24 +195,91 @@ test("history is capped, also for an entry with five photos", async () => {
   assert(history.at(-1).text.includes("Naslov: V51"));
 });
 
-test("owner removes foreign comments only together with the entry", async () => {
+test("trash keeps an exact copy that only its owner can restore", async () => {
   await seedItem();
-  const comment = root + "/items/c";
+  const bin = root + "/trash/x",
+    comment = root + "/items/c";
   await bypass((db) =>
     setDoc(
       doc(db, comment),
       stamped(item("other", { kind: "Komentar", parent: "x" })),
     ),
   );
-  await assertFails(deleteDoc(doc(editor, comment)));
-  const removeBoth = (db) => {
+  const move = async (db, uid, change = {}) => {
+    const entry = (await getDoc(doc(admin, path))).data();
     const batch = writeBatch(db);
+    batch.set(
+      doc(db, bin),
+      stamped({ entry: { ...entry, ...change }, uid, by: uid }),
+    );
     batch.delete(doc(db, path));
-    batch.delete(doc(db, comment));
     return batch.commit();
   };
-  await assertFails(removeBoth(other));
-  await assertSucceeds(removeBoth(editor));
+  await assertFails(move(other, "other"));
+  await assertFails(move(editor, "editor", { title: "Ponarejeno" }));
+  await assertFails(deleteDoc(doc(editor, comment)));
+  await assertSucceeds(move(editor, "editor"));
+  await assertFails(getDoc(doc(other, bin)));
+  await assertFails(getDocs(collection(editor, root + "/trash")));
+  await assertSucceeds(
+    getDocs(
+      query(collection(editor, root + "/trash"), where("uid", "==", "editor")),
+    ),
+  );
+  const restore = (db, entry) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, path), stamped(entry));
+    batch.delete(doc(db, bin));
+    return batch.commit();
+  };
+  const { entry } = (await getDoc(doc(editor, bin))).data();
+  await assertFails(deleteDoc(doc(editor, bin)));
+  await assertFails(restore(other, entry));
+  await assertFails(restore(editor, { ...entry, author: "other" }));
+  await assertSucceeds(restore(editor, entry));
+  await assertSucceeds(move(editor, "editor"));
+  // Zapis, vrnjen iz varnostne kopije, je mogoče znova premakniti v koš.
+  await bypass((db) => setDoc(doc(db, path), stamped(entry)));
+  await assertSucceeds(move(editor, "editor"));
+  await assertSucceeds(deleteDoc(doc(admin, bin)));
+});
+
+test("personal data is private and milestones can only be ticked", async () => {
+  const personal = {
+    seen: { k: "2026" },
+    templates: [],
+    draft: { child: "k" },
+  };
+  await assertSucceeds(setDoc(doc(editor, "personal/editor"), personal));
+  await assertFails(getDoc(doc(admin, "personal/editor")));
+  await assertFails(setDoc(doc(admin, "personal/editor"), personal));
+  const step = (title) => ({ title, order: 0, done: "", by: "" });
+  await seedItem(
+    item("admin", {
+      kind: "Cilj",
+      milestones: { a: step("Prvi"), b: step("Drugi") },
+    }),
+  );
+  const tick = (db, id, value) =>
+    updateDoc(
+      doc(db, path),
+      new FieldPath("milestones", id),
+      value,
+      "marked",
+      id,
+      "updated",
+      serverTimestamp(),
+    );
+  const done = { ...step("Prvi"), done: "2026-12-23", by: "editor" };
+  await assertSucceeds(tick(editor, "a", done));
+  await assertSucceeds(tick(editor, "a", step("Prvi")));
+  await assertFails(tick(editor, "a", { ...done, title: "Drugo" }));
+  await assertFails(tick(editor, "a", { ...done, by: "other" }));
+  await assertFails(tick(editor, "c", done));
+  await assertFails(tick(reader, "a", { ...done, by: "reader" }));
+  await assertFails(
+    updateDoc(doc(editor, path), stamped({ progress: 50, marked: "a" })),
+  );
 });
 
 test("backup restores into an empty database", async () => {
@@ -486,4 +555,99 @@ test("an entry advances its goal by exactly the recorded amount", async () => {
   await assertFails(write(physio, moved, { a: 45, b: 100 }));
   await assertSucceeds(write(physio, moved, { a: 40, b: 100 }));
   await assertSucceeds(write(physio, null, { b: 90 }));
+});
+
+test("an assignee fills only their appointment and sees only what is opened", async () => {
+  const mail = "guest@example.test";
+  await seedItem();
+  const goal = root + "/items/g";
+  await bypass((db) =>
+    setDoc(
+      doc(db, goal),
+      stamped(
+        item("admin", {
+          kind: "Cilj",
+          category: "Terapija",
+          progress: 10,
+          viewers: [mail],
+        }),
+      ),
+    ),
+  );
+  const plan = item("admin", {
+    kind: "Načrt",
+    category: "Učenje",
+    audience: "Družina",
+    parent: "g",
+    assignee: mail,
+  });
+  const own = root + "/items/t";
+  await assertSucceeds(setDoc(doc(admin, own), stamped(plan)));
+  const items = collection(guest, root + "/items");
+  await assertSucceeds(getDoc(doc(guest, own)));
+  await assertSucceeds(getDoc(doc(guest, goal)));
+  await assertFails(getDoc(doc(guest, path)));
+  await assertFails(getDocs(items));
+  await assertSucceeds(getDocs(query(items, where("assignee", "==", mail))));
+  await assertSucceeds(
+    getDocs(query(items, where("viewers", "array-contains", mail))),
+  );
+  await assertFails(getDoc(doc(physio, own)));
+  for (const kind of ["Zapis", "Komentar"])
+    await assertFails(
+      setDoc(
+        doc(guest, root + "/items/new"),
+        stamped(
+          item("guest", {
+            kind,
+            category: "Učenje",
+            audience: "Družina",
+            parent: "t",
+          }),
+        ),
+      ),
+    );
+  const fill = (extra, progress = 15) => {
+    const batch = writeBatch(guest);
+    batch.set(
+      doc(guest, own),
+      stamped({
+        ...plan,
+        kind: "Zapis",
+        uid: "guest",
+        author: "guest",
+        details: "Opravljeno",
+        gain: 5,
+        history: revise(plan, "guest", "guest"),
+        ...extra,
+      }),
+    );
+    batch.update(doc(guest, goal), stamped({ progress, source: "t" }));
+    return batch.commit();
+  };
+  await assertFails(fill({ category: "Terapija" }));
+  await assertFails(fill({ date: "2030-01-01" }));
+  await assertFails(fill({ assignee: "" }));
+  await assertFails(fill({ viewers: [mail] }));
+  await assertFails(fill({}, 90));
+  await assertSucceeds(fill({}));
+  await assertFails(deleteDoc(doc(guest, own)));
+  // Vpogled v kategorijo odpre samo to kategorijo in samo za branje.
+  await bypass((db) =>
+    updateDoc(doc(db, "allowedUsers/" + mail), { categories: ["Igra"] }),
+  );
+  await bypass((db) => updateDoc(doc(db, path), { audience: "Družina" }));
+  await assertFails(getDoc(doc(guest, path)));
+  await bypass((db) => updateDoc(doc(db, path), { audience: "Vsi" }));
+  await assertSucceeds(getDoc(doc(guest, path)));
+  await assertSucceeds(
+    getDocs(
+      query(
+        items,
+        where("category", "==", "Igra"),
+        where("audience", "==", "Vsi"),
+      ),
+    ),
+  );
+  await assertFails(deleteDoc(doc(guest, path)));
 });

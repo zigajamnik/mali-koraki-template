@@ -77,6 +77,7 @@ export function DisplaySettings({
           <label>
             Privzeti profil
             <Select
+              label="Privzeti profil"
               empty="Prvi dostopni profil"
               value={preferences.preferred}
               onChange={(preferred) => change({ preferred })}

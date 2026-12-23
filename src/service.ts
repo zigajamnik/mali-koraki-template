@@ -5,6 +5,7 @@ import {
   browserPopupRedirectResolver,
   GoogleAuthProvider,
   signInWithPopup,
+  reauthenticateWithPopup,
   signOut,
 } from "firebase/auth";
 import {
@@ -26,6 +27,7 @@ import {
   type QueryConstraint,
   type DocumentData,
   updateDoc,
+  setDoc,
   deleteField,
   FieldPath,
   runTransaction,
@@ -38,6 +40,9 @@ import {
   type Person,
   type Item,
   type Audience,
+  type Milestone,
+  type Personal,
+  type Trashed,
   type Reaction,
   compress,
   clampProgress,
@@ -141,6 +146,23 @@ export async function login() {
   rememberIdle("30");
   return { uid: user.uid, email: user.email!.toLowerCase() };
 }
+/** Kratkotrajen žeton za branje koledarja prijavljene osebe. Nikamor se ne shrani. */
+export async function calendarToken() {
+  const user = auth!.currentUser!;
+  const provider = new GoogleAuthProvider();
+  provider.addScope("https://www.googleapis.com/auth/calendar.readonly");
+  provider.setCustomParameters({ login_hint: user.email! });
+  try {
+    const result = await reauthenticateWithPopup(user, provider);
+    return GoogleAuthProvider.credentialFromResult(result)!.accessToken!;
+  } catch (reason) {
+    if ((reason as { code?: string }).code == "auth/user-mismatch")
+      throw new UserError(
+        "Izberite isti Google račun, s katerim ste prijavljeni.",
+      );
+    throw reason;
+  }
+}
 export function observe(email: string, cb: (p?: Person) => void) {
   const path = "allowedUsers/" + email;
   if (!db) {
@@ -239,37 +261,175 @@ async function goalUpdates(
   }
   return updates;
 }
-/** Izbriše zapis in z njim povezane dokumente ter odšteje napredek cilju. */
-export async function removeItem(
+/** Firestore zavrne polja brez vrednosti, zato jih izpustimo. */
+const clean = <T extends object>(value: T) =>
+  Object.fromEntries(
+    Object.entries(value).filter(([, v]) => v !== undefined),
+  ) as T;
+const trashPath = (path: string) => path.replace("/items/", "/trash/");
+/**
+ * Premakne zapis v koš in odšteje napredek cilju. Komentarji in slike ostanejo
+ * v bazi, vendar brez zapisa niso prikazani; odstrani jih šele purge.
+ */
+export async function trashItem(
   path: string,
-  item: Item,
-  related: string[],
+  uid: string,
+  by: string,
   goals: string[],
 ) {
   requireConnection();
   const source = path.split("/").pop()!;
   if (!db) {
     const load = async (key: string) => memory[key] as Item;
-    for (const g of await goalUpdates(path, item, undefined, goals, load))
+    const entry = memory[path] as Item;
+    for (const g of await goalUpdates(path, entry, undefined, goals, load))
       Object.assign(memory[g.path], { progress: g.progress, source });
-    for (const key of [path, ...related]) delete memory[key];
+    memory[trashPath(path)] = { entry, uid, by };
+    delete memory[path];
     return;
   }
   const store = db;
   await runTransaction(store, async (tx) => {
     const load = async (key: string) =>
       (await tx.get(doc(store, key))).data() as Item | undefined;
-    const current = await load(path);
-    if (!current) throw new UserError("Zapis je že izbrisan.");
-    const updates = await goalUpdates(path, current, undefined, goals, load);
-    for (const { path, progress } of updates)
-      tx.update(doc(store, path), {
-        progress,
+    const entry = await load(path);
+    if (!entry) throw new UserError("Zapis je že izbrisan.");
+    const updates = await goalUpdates(path, entry, undefined, goals, load);
+    for (const g of updates)
+      tx.update(doc(store, g.path), {
+        progress: g.progress,
         source,
         updated: serverTimestamp(),
       });
-    for (const key of [path, ...related]) tx.delete(doc(store, key));
+    tx.set(doc(store, trashPath(path)), {
+      entry,
+      uid,
+      by,
+      updated: serverTimestamp(),
+    });
+    tx.delete(doc(store, path));
   });
+}
+const exists = "Zapis je že v dnevniku, zato ga ni treba obnoviti.";
+export async function restoreItem(path: string, goals: string[]) {
+  requireConnection();
+  const source = path.split("/").pop()!;
+  if (!db) {
+    const load = async (key: string) => memory[key] as Item;
+    const entry = memory[trashPath(path)].entry as Item;
+    if (memory[path]) throw new UserError(exists);
+    for (const g of await goalUpdates(path, undefined, entry, goals, load))
+      Object.assign(memory[g.path], { progress: g.progress, source });
+    memory[path] = entry;
+    delete memory[trashPath(path)];
+    return;
+  }
+  const store = db;
+  await runTransaction(store, async (tx) => {
+    const trash = doc(store, trashPath(path));
+    const entry = (await tx.get(trash)).data()?.entry as Item | undefined;
+    if (!entry) throw new UserError("Zapisa ni več v košu.");
+    if ((await tx.get(doc(store, path))).exists()) throw new UserError(exists);
+    const updates = await goalUpdates(
+      path,
+      undefined,
+      entry,
+      goals,
+      async (key) => (await tx.get(doc(store, key))).data() as Item | undefined,
+    );
+    tx.set(doc(store, path), { ...entry, updated: serverTimestamp() });
+    tx.delete(trash);
+    for (const g of updates)
+      tx.update(doc(store, g.path), {
+        progress: g.progress,
+        source,
+        updated: serverTimestamp(),
+      });
+  });
+}
+/** Administrator vidi ves koš, drugi samo zapise, ki so jih izbrisali sami. */
+export async function listTrash(child: string, uid: string, admin: boolean) {
+  const path = "children/" + child + "/trash";
+  if (!db || admin) return list<Trashed>(path);
+  const found = await getDocsFromServer(
+    query(collection(db, path), where("uid", "==", uid)),
+  );
+  return Object.fromEntries(found.docs.map((d) => [d.id, d.data() as Trashed]));
+}
+/** Dokončno izbriše zapis iz koša skupaj s slikami in komentarji. */
+export async function purge(child: string, id: string) {
+  requireConnection();
+  const root = "children/" + child,
+    path = root + "/items/" + id;
+  if (!db) {
+    for (const [key, v] of Object.entries(memory))
+      if (
+        key.startsWith(path + "/") ||
+        (key.startsWith(root + "/items/") && v.parent == id)
+      )
+        delete memory[key];
+    delete memory[trashPath(path)];
+    return;
+  }
+  const [images, comments] = await Promise.all([
+    getDocsFromServer(collection(db, path + "/images")),
+    getDocsFromServer(
+      query(
+        collection(db, root + "/items"),
+        where("parent", "==", id),
+        where("kind", "==", "Komentar"),
+      ),
+    ),
+  ]);
+  const batch = writeBatch(db);
+  for (const d of [...images.docs, ...comments.docs]) batch.delete(d.ref);
+  batch.delete(doc(db, trashPath(path)));
+  await batch.commit();
+}
+export const TRASH_DAYS = 30;
+/** Strežnika ni, zato star koš enkrat na dan počisti administratorjev brskalnik. */
+export async function purgeExpired(children: string[]) {
+  const key = "mali-koraki:purged",
+    today = new Date().toDateString();
+  if (!db || localStorage.getItem(key) == today) return;
+  const limit = Date.now() - TRASH_DAYS * 864e5;
+  for (const child of children)
+    for (const [id, row] of Object.entries(await listTrash(child, "", true)))
+      if (row.updated && row.updated.toMillis() < limit) await purge(child, id);
+  localStorage.setItem(key, today);
+}
+export async function tick(path: string, id: string, milestone: Milestone) {
+  requireConnection();
+  if (!db) {
+    const goal = memory[path];
+    goal.milestones = { ...goal.milestones, [id]: milestone };
+    return;
+  }
+  await updateDoc(
+    doc(db, path),
+    new FieldPath("milestones", id),
+    milestone,
+    "marked",
+    id,
+    "updated",
+    serverTimestamp(),
+  );
+}
+export async function loadPersonal(uid: string) {
+  return (await read<Personal | undefined>("personal/" + uid)) ?? {};
+}
+export async function savePersonal(uid: string, values: Personal) {
+  const path = "personal/" + uid;
+  if (!db) {
+    memory[path] = { ...memory[path], ...values };
+    return;
+  }
+  // mergeFields zamenja celo polje, merge pa bi mešal stari in novi osnutek.
+  await setDoc(
+    doc(db, path),
+    { ...values, updated: serverTimestamp() },
+    { mergeFields: [...Object.keys(values), "updated"] },
+  );
 }
 export type Labels = List<{ audience: Audience; category?: string }>;
 /**
@@ -305,7 +465,10 @@ export async function saveItem(
   await runTransaction(store, async (tx) => {
     const ref = doc(store, path);
     const { reactions: _, ...data } = item;
-    const next: DocumentData = { ...data, updated: serverTimestamp() };
+    const next: DocumentData = {
+      ...clean(data),
+      updated: serverTimestamp(),
+    };
     if (previous) {
       const current = (await tx.get(ref)).data() as Item | undefined;
       if (!current)
@@ -321,6 +484,7 @@ export async function saveItem(
           "Zapis je medtem spremenil nekdo drug. Kopirajte svoje besedilo, zaprite obrazec in zapis odprite znova.",
         );
       if (current.reactions) next.reactions = current.reactions;
+      if (current.reactedAt) next.reactedAt = current.reactedAt;
     }
     const updates = await goalUpdates(
       path,
@@ -353,13 +517,18 @@ export async function react(path: string, uid: string, reaction?: Reaction) {
     const reactions = { ...memory[path].reactions };
     if (reaction) reactions[uid] = reaction;
     else delete reactions[uid];
-    memory[path] = { ...memory[path], reactions };
+    memory[path] = {
+      ...memory[path],
+      reactions,
+      ...(reaction && { reactedAt: reaction.at }),
+    };
     return;
   }
   await updateDoc(
     doc(db, path),
     new FieldPath("reactions", uid),
     reaction ?? deleteField(),
+    ...(reaction?.at ? ["reactedAt", reaction.at] : []),
   );
 }
 export async function save(changes: Changes) {
@@ -527,24 +696,39 @@ export type Preferences = {
 };
 type Receive = (rows: List<Item>) => void;
 type Fail = (reason: unknown) => void;
+/** Oseba skupaj z e-naslovom, po katerem ji pripadajo dodeljeni termini. */
+export type Viewer = Person & { email: string };
+function categoryScopes(person: Viewer): QueryConstraint[][] {
+  const visible =
+    person.family === false ? [where("audience", "==", "Vsi")] : [];
+  return person.categories
+    ? person.categories.map((id) => [where("category", "==", id), ...visible])
+    : [visible];
+}
 /**
  * Pravila zavrnejo poizvedbo, ki bi lahko vrnila nedovoljen zapis. Zato ima
- * oseba z izbranimi kategorijami po eno poizvedbo za vsako od njih.
+ * oseba z izbranimi kategorijami po eno poizvedbo za vsako od njih, dodeljeni
+ * termini in posamično odprti zapisi pa vsak svojo.
  */
+function scopes(person: Viewer): QueryConstraint[][] {
+  if (person.role == "Administrator") return [[]];
+  // Izvajalec brez izbranih kategorij ne vidi ničesar drugega.
+  const categories =
+    person.role == "Izvajalec" && !person.categories
+      ? []
+      : categoryScopes(person);
+  return [
+    ...categories,
+    [where("assignee", "==", person.email)],
+    [where("viewers", "array-contains", person.email)],
+  ];
+}
 function watch(
   path: string,
-  person: Person,
-  filters: QueryConstraint[],
+  groups: QueryConstraint[][],
   receive: Receive,
   fail: Fail,
 ) {
-  const limited = person.role != "Administrator";
-  if (limited && person.family === false)
-    filters = [...filters, where("audience", "==", "Vsi")];
-  const groups =
-    limited && person.categories
-      ? person.categories.map((id) => [where("category", "==", id), ...filters])
-      : [filters];
   const results: List<Item>[] = [];
   if (!groups.length) receive({});
   const stops = groups.map((group, i) =>
@@ -562,9 +746,11 @@ function watch(
   );
   return () => stops.forEach((stop) => stop());
 }
+const narrowed = (person: Viewer, ...filters: QueryConstraint[]) =>
+  scopes(person).map((scope) => [...scope, ...filters]);
 export const watchRange = (
   path: string,
-  person: Person,
+  person: Viewer,
   lo: string,
   hi: string,
   receive: Receive,
@@ -572,8 +758,7 @@ export const watchRange = (
 ) =>
   watch(
     path,
-    person,
-    [where("date", ">=", lo), where("date", "<=", hi)],
+    narrowed(person, where("date", ">=", lo), where("date", "<=", hi)),
     receive,
     fail,
   );
@@ -583,17 +768,73 @@ export const watchRange = (
  */
 export const watchShared = (
   path: string,
-  person: Person,
+  person: Viewer,
   receive: Receive,
   fail: Fail,
 ) =>
   watch(
     path,
-    person,
-    [where("kind", "in", ["Cilj", "Komentar"])],
+    narrowed(person, where("kind", "in", ["Cilj", "Komentar"])),
     receive,
     fail,
   );
+/** Novi zapisi in zapisi z novimi odzivi. */
+export function watchNews(
+  path: string,
+  person: Viewer,
+  since: string,
+  receive: (created: List<Item>, reacted: List<Item>) => void,
+  fail: Fail,
+) {
+  if (!db) {
+    const pick = (field: "created" | "reactedAt") =>
+      Object.fromEntries(
+        Object.entries(memory)
+          .filter(
+            ([key, v]) =>
+              key.startsWith(path + "/") &&
+              !key.includes("/images/") &&
+              v[field] > since,
+          )
+          .map(([key, v]) => [key.split("/").pop()!, v as Item]),
+      );
+    receive(pick("created"), pick("reactedAt"));
+    return () => {};
+  }
+  let created: List<Item> = {},
+    reacted: List<Item> = {};
+  const stops = [
+    watch(
+      path,
+      narrowed(person, where("created", ">", since)),
+      (rows) => receive((created = rows), reacted),
+      fail,
+    ),
+    watch(
+      path,
+      narrowed(person, where("reactedAt", ">", since)),
+      (rows) => receive(created, (reacted = rows)),
+      fail,
+    ),
+  ];
+  return () => stops.forEach((stop) => stop());
+}
+/** Vsi vidni zapisi, povezani s ciljem, ne glede na izbrano obdobje. */
+export async function linkedTo(path: string, person: Viewer, goal: string) {
+  if (!db)
+    return Object.values(await list<Item>(path)).filter(
+      (x) => x.parent == goal,
+    );
+  const store = db;
+  const pages = await Promise.all(
+    scopes(person).map((scope) =>
+      getDocsFromServer(
+        query(collection(store, path), where("parent", "==", goal), ...scope),
+      ),
+    ),
+  );
+  return pages.flatMap((page) => page.docs.map((d) => d.data() as Item));
+}
 /** Poti zapisov iz starejših različic, ki še nimajo oznake vidnosti. */
 export async function unlabelled() {
   const found: string[] = [];
@@ -627,9 +868,10 @@ export async function alignComments() {
   for (const child of Object.keys(await list("children"))) {
     const path = "children/" + child + "/items";
     const items = await list<Item>(path);
+    const trash = await list<Trashed>("children/" + child + "/trash");
     for (const [id, item] of Object.entries(items)) {
       if (item.kind != "Komentar") continue;
-      const parent = items[item.parent];
+      const parent = items[item.parent] ?? trash[item.parent]?.entry;
       // Komentar brez zapisa skrijemo, ker ni znano, komu je bil namenjen.
       const audience =
         parent?.audience == "Vsi" && item.audience == "Vsi" ? "Vsi" : "Družina";
@@ -685,6 +927,8 @@ export async function deleteProfile(id: string, name: string, email: string) {
     }
     await batch.commit();
   }
+  for (const trashed of Object.keys(await list(root + "/trash")))
+    await purge(id, trashed);
   const last = writeBatch(store);
   last.delete(profile);
   await last.commit();

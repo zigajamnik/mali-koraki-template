@@ -68,6 +68,12 @@ Ponovno zaženi `npm run dev`. Prijavi se z istim naslovom in v Nastavitvah prev
 3. V Firestore → Usage spremljajte dnevne operacije, velikost in prenos. [Omejitve](https://firebase.google.com/docs/firestore/quotas) so 1 GiB, dnevno 50.000 branj, 20.000 zapisov in 20.000 izbrisov ter 10 GiB izhodnega prenosa mesečno. Ocena v aplikaciji izpušča indekse. Pregled prostora in kopija bereta vse profile, kopija tudi slike.
 4. Nastavitve → Prostor in varnostne kopije → izberite dolgo enkratno geslo in prenesite ZIP. Geslo hranite ločeno. Preverite prenos. Ob obnovi vnesite isto geslo in izberite datoteko. Pred dodajanjem preverite število manjkajočih dokumentov. Dostopov kopija ne prenaša.
 
+### Uvoz iz Google koledarja (neobvezno)
+
+1. V [Google Cloud Console](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) izberi svoj Firebase projekt in vklopi **Google Calendar API**.
+2. V Google Auth Platform → Data access dodaj obseg `https://www.googleapis.com/auth/calendar.readonly`. V Audience preveri stanje: v načinu Testing dodaj svoj naslov med Test users.
+3. Ker Google obsega ni preveril, se ob prvem uvozu pokaže opozorilo o nepreverjeni aplikaciji. Za lastno družinsko namestitev ga lahko potrdiš pod Advanced.
+
 ## 7. Objavi svojo stran na GitHub Pages
 
 1. Odpri **svoj** GitHub repozitorij. V Settings → Pages → Build and deployment izberi Source → GitHub Actions. Preveri, da so Actions omogočeni.

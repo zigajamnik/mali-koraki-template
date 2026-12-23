@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import * as api from "../service";
-import { fmt, iso, total, type Item } from "../model";
+import { fmt, iso, total, type Category, type Item } from "../model";
 import { MinutesChart } from "../components/MinutesChart";
-import { ReportPhoto } from "../components/Photos";
+import { Report } from "../components/Report";
 
 type Row = [string, Item];
 export function StatisticsPage({
@@ -17,7 +17,10 @@ export function StatisticsPage({
   compared,
   setCompared,
   path,
+  child,
   goals,
+  goalRows,
+  categories,
   categoryName,
   act,
   setMessage,
@@ -34,7 +37,10 @@ export function StatisticsPage({
   compared?: Item[];
   setCompared: (items: Item[]) => void;
   path: string;
+  child: string;
   goals: ReactNode;
+  goalRows: Row[];
+  categories: Category[];
   categoryName: (item: Item) => string;
   act: (task: () => Promise<unknown>) => Promise<void>;
   setMessage: (message: string) => void;
@@ -42,6 +48,12 @@ export function StatisticsPage({
   const today = iso();
   const reportRows = rows.filter(
     ([k, x]) => x.kind == "Zapis" && !omit.includes(k),
+  );
+  const [intro, setIntro] = useState(""),
+    [excluded, setExcluded] = useState<string[]>([]);
+  const included = reportRows.filter(([, x]) => !excluded.includes(x.category));
+  const offered = categories.filter((c) =>
+    [...reportRows, ...goalRows].some(([, x]) => x.category == c.id),
   );
   const done = reportRows.map(([, x]) => x);
   function group(key: "category" | "author" | "mood" | "date") {
@@ -98,8 +110,43 @@ export function StatisticsPage({
         {goals}
       </article>
       {admin && (
-        <article>
+        <article className="report-card">
+          <h2>Poročilo</h2>
+          <p>
+            Za zdravnika, šolo ali terapevta. Obdobje izbereš zgoraj. V PDF je
+            samo vsebina pod gumbi.
+          </p>
+          <fieldset className="report-controls">
+            <legend>Kategorije v poročilu</legend>
+            <div className="chips">
+              {offered.map((c) => (
+                <label className="chip" key={c.id}>
+                  <input
+                    type="checkbox"
+                    checked={!excluded.includes(c.id)}
+                    onChange={(e) =>
+                      setExcluded(
+                        e.target.checked
+                          ? excluded.filter((id) => id != c.id)
+                          : [...excluded, c.id],
+                      )
+                    }
+                  />
+                  {c.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <div className="report-controls">
+            <label>
+              Uvodno besedilo
+              <textarea
+                rows={3}
+                value={intro}
+                placeholder="Neobvezno, npr. namen poročila"
+                onChange={(e) => setIntro(e.target.value)}
+              />
+            </label>
             <label>
               <input
                 type="checkbox"
@@ -109,7 +156,7 @@ export function StatisticsPage({
               Vključi fotografije
             </label>
             <details>
-              <summary>Izbor zapisov za poročilo ({done.length})</summary>
+              <summary>Izbor zapisov za poročilo ({included.length})</summary>
               <button onClick={() => setOmit([])}>Izberi vse</button>
               <button onClick={() => setOmit(rows.map(([k]) => k))}>
                 Počisti izbor
@@ -134,111 +181,90 @@ export function StatisticsPage({
                 ))}
             </details>
           </div>
-          <button
-            onClick={async () => {
-              try {
-                if (document.querySelector(".report span")) throw Error();
-                await Promise.all(
-                  Array.from(
-                    document.querySelectorAll<HTMLImageElement>(".report img"),
-                  ).map((i) => i.decode()),
-                );
-                window.print();
-              } catch {
-                setMessage(
-                  "Fotografije še niso pripravljene. Preverite povezavo.",
-                );
-              }
-            }}
-          >
-            Tisk / PDF
-          </button>
-          <button
-            onClick={() =>
-              api.download(
-                "\ufeff" +
-                  [
-                    [
-                      "Datum",
-                      "Naslov",
-                      "Kategorija",
-                      "Minute",
-                      "Avtor",
-                      "Počutje",
-                    ],
-                    ...done.map((x) => [
-                      x.date,
-                      x.title,
-                      categoryName(x),
-                      x.minutes,
-                      x.author,
-                      x.mood,
-                    ]),
-                  ]
-                    .map((r) =>
-                      r
-                        .map(
-                          (v) =>
-                            '"' +
-                            String(v)
-                              .replace(/^[\s]*[=+@-]/, "'$&")
-                              .replaceAll('"', '""') +
-                            '"',
-                        )
-                        .join(";"),
-                    )
-                    .join("\r\n"),
-                "dnevnik.csv",
-              )
-            }
-          >
-            CSV
-          </button>
-          <button
-            onClick={() =>
-              act(async () =>
+          <div className="actions">
+            <button
+              className="primary"
+              onClick={async () => {
+                try {
+                  if (document.querySelector(".report [role=status]"))
+                    throw Error();
+                  await Promise.all(
+                    Array.from(
+                      document.querySelectorAll<HTMLImageElement>(
+                        ".report img",
+                      ),
+                    ).map((i) => i.decode()),
+                  );
+                  window.print();
+                } catch {
+                  setMessage(
+                    "Fotografije še niso pripravljene. Preverite povezavo.",
+                  );
+                }
+              }}
+            >
+              Tisk / PDF
+            </button>
+            <button
+              onClick={() =>
                 api.download(
-                  JSON.stringify(await api.list(path)),
-                  "dnevnik.json",
-                ),
-              )
-            }
-          >
-            Celoten dnevnik JSON
-          </button>
-          <div className="report">
-            {reportRows.map(([k, x]) => (
-              <section key={k}>
-                <h2>{x.title}</h2>
-                <small>
-                  {fmt(x.date)} {x.time} · {x.author} · {categoryName(x)} ·{" "}
-                  {x.minutes} min · {x.mood}
-                </small>
-                <p className="whitespace-pre-line">{x.details}</p>
-                {[
-                  ["Opažanja", x.notes],
-                  ["Odziv", x.response],
-                  ["Uspehi", x.good],
-                  ["Izzivi", x.hard],
-                  ["Naslednjič", x.next],
-                ].map(
-                  ([l, v]) =>
-                    v && (
-                      <p key={l} className="whitespace-pre-line">
-                        {l} · {v}
-                      </p>
-                    ),
-                )}
-                {pictures &&
-                  x.photos.map((p) => (
-                    <ReportPhoto
-                      key={p.id}
-                      path={path + "/" + k + "/images/" + p.id}
-                    />
-                  ))}
-              </section>
-            ))}
+                  "\ufeff" +
+                    [
+                      [
+                        "Datum",
+                        "Naslov",
+                        "Kategorija",
+                        "Minute",
+                        "Avtor",
+                        "Počutje",
+                      ],
+                      ...done.map((x) => [
+                        x.date,
+                        x.title,
+                        categoryName(x),
+                        x.minutes,
+                        x.author,
+                        x.mood,
+                      ]),
+                    ]
+                      .map((r) =>
+                        r
+                          .map(
+                            (v) =>
+                              '"' +
+                              String(v)
+                                .replace(/^[\s]*[=+@-]/, "'$&")
+                                .replaceAll('"', '""') +
+                              '"',
+                          )
+                          .join(";"),
+                      )
+                      .join("\r\n"),
+                  "dnevnik.csv",
+                )
+              }
+            >
+              CSV
+            </button>
+            <button
+              onClick={() =>
+                act(async () =>
+                  api.download(
+                    JSON.stringify(await api.list(path)),
+                    "dnevnik.json",
+                  ),
+                )
+              }
+            >
+              Celoten dnevnik JSON
+            </button>
           </div>
+          <Report
+            {...{ child, from, to, intro, categories, categoryName }}
+            {...{ pictures, path }}
+            rows={included}
+            goals={goalRows.filter(([, x]) => !excluded.includes(x.category))}
+          />
         </article>
       )}
     </>

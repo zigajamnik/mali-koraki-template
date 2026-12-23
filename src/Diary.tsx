@@ -17,6 +17,7 @@ import {
   Sprout,
   Target,
   Users,
+  X,
 } from "lucide-react";
 import { Bytes } from "firebase/firestore";
 import * as api from "./service";
@@ -34,17 +35,24 @@ import {
   total,
   withCategoryIds,
   type Item,
+  type Milestone,
+  type Personal,
   type List,
   type Options,
   type Person,
   type Profile,
 } from "./model";
 import { Button } from "./components/ui/button";
+import { Calendar } from "./components/Calendar";
+import { CalendarImport } from "./components/CalendarImport";
 import { EntryCard, type EntryActions } from "./components/EntryCard";
 import { EntryForm } from "./components/EntryForm";
 import { MinutesChart } from "./components/MinutesChart";
-import { ImageView } from "./components/Photos";
+import { findNews, News, type Novelty } from "./components/News";
 import { Select } from "./components/Select";
+import { Trash } from "./components/Trash";
+import { GalleryPage, Lightbox } from "./pages/GalleryPage";
+import { GoalList, GoalsPage } from "./pages/GoalsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StatisticsPage } from "./pages/StatisticsPage";
 
@@ -79,7 +87,7 @@ export const logo = (
     Mali koraki
   </strong>
 );
-type Draft = { id: string; item: Item; previous?: Item };
+type Draft = { id: string; item: Item; previous?: Item; resumed?: boolean };
 
 export function Diary({
   me,
@@ -92,7 +100,8 @@ export function Diary({
 }) {
   const today = iso(),
     admin = me.role == "Administrator",
-    write = me.role != "Bralec",
+    write = admin || me.role == "Urednik",
+    viewer = { ...me, email },
     allPhotos = admin || me.photos !== false;
   const [page, setPage] = useState(pageFromUrl),
     [menu, setMenu] = useState(false),
@@ -128,6 +137,10 @@ export function Diary({
   const [draft, setDraft] = useState<Draft>(),
     [zoom, setZoom] = useState("");
 
+  const [personal, setPersonal] = useState<Personal>(),
+    [news, setNews] = useState<Novelty[]>([]),
+    [focus, setFocus] = useState(""),
+    [undo, setUndo] = useState<{ id: string; title: string }>();
   const { mode, theme, idle } = preferences;
   const setMode = (mode: string) => setPreferences({ ...preferences, mode });
   const child = profiles[selected],
@@ -154,6 +167,8 @@ export function Diary({
     setLimit(20);
     setZoom("");
     setMessage("");
+    setFocus("");
+    setUndo(undefined);
   }
   function go(id: string) {
     if (id != pageFromUrl()) history.pushState(null, "", "#/" + id);
@@ -262,7 +277,7 @@ export function Diary({
       setMessage(describeError(reason));
     };
     if (!api.demo) {
-      const stop = api.watchRange(base, me, lo, hi, setRanged, fail);
+      const stop = api.watchRange(base, viewer, lo, hi, setRanged, fail);
       return () => {
         live = false;
         stop();
@@ -286,7 +301,7 @@ export function Diary({
       setMessage(describeError(reason));
     };
     if (!api.demo) {
-      const stop = api.watchShared(base, me, setShared, fail);
+      const stop = api.watchShared(base, viewer, setShared, fail);
       return () => {
         live = false;
         stop();
@@ -307,6 +322,111 @@ export function Diary({
     [selected, author, category, search, kind],
   );
 
+  useEffect(() => {
+    api
+      .loadPersonal(uid)
+      .then(setPersonal)
+      .catch((reason) => setMessage(describeError(reason)));
+  }, []);
+  const since =
+    personal?.seen?.[selected] ??
+    new Date(new Date(today).getTime() - 7 * 864e5).toISOString();
+  useEffect(() => {
+    setNews([]);
+    if (!personal || !selected) return;
+    return api.watchNews(
+      base,
+      viewer,
+      since,
+      (created, reacted) => setNews(findNews(created, reacted, uid, since)),
+      (reason) => setMessage(describeError(reason)),
+    );
+  }, [selected, !personal, since, api.demo ? revision : 0]);
+  useEffect(() => {
+    // Neuspelo čiščenje se ponovi ob naslednjem obisku, zato ne moti uporabnika.
+    if (admin && Object.keys(profiles).length)
+      api.purgeExpired(Object.keys(profiles)).catch(() => {});
+  }, [Object.keys(profiles).join()]);
+  async function keep(values: Personal) {
+    setPersonal((old) => ({ ...old, ...values }));
+    try {
+      await api.savePersonal(uid, values);
+    } catch (reason) {
+      setMessage(describeError(reason));
+    }
+  }
+  /** Odpre zapis na dnevniku, tudi če ni v trenutno izbranem obdobju. */
+  async function openEntry(id: string) {
+    try {
+      const item =
+        items[id] ?? (await api.read<Item | undefined>(base + "/" + id));
+      if (!item) {
+        setMessage("Zapis je bil medtem izbrisan.");
+        return;
+      }
+      if (item.kind == "Cilj") return go("cilji");
+      const recent = shift(today, -29);
+      setFrom(item.date < recent ? item.date : recent);
+      setTo(item.date > today ? item.date : today);
+      go("dnevnik");
+      setLimit(1000);
+      setFocus(id);
+    } catch (reason) {
+      setMessage(describeError(reason));
+    }
+  }
+  async function resumeDraft() {
+    const saved = personal?.draft;
+    if (!saved) return;
+    if (!profiles[saved.child]) {
+      setMessage("Do otroka iz osnutka nimate več dostopa.");
+      return;
+    }
+    try {
+      const path = "children/" + saved.child + "/items/" + saved.id;
+      const editing = saved.base !== null;
+      const current = editing
+        ? await api.read<Item | undefined>(path)
+        : undefined;
+      const same =
+        !!current && (current.updated?.toMillis() ?? 0) == saved.base;
+      if (!write && !same) {
+        setMessage("Termin se je medtem spremenil. Odprite ga znova.");
+        keep({ draft: null });
+        return;
+      }
+      setSelected(saved.child);
+      setDraft({
+        resumed: true,
+        id: same ? saved.id : crypto.randomUUID(),
+        previous: same ? current : undefined,
+        item: {
+          ...blank("Zapis"),
+          ...(same ? current : {}),
+          ...saved.item,
+          ...(!same && { photos: [], gain: undefined }),
+        },
+      });
+      setMessage(
+        editing && !same
+          ? "Zapis se je medtem spremenil, zato bo osnutek shranjen kot nov vnos."
+          : "",
+      );
+    } catch (reason) {
+      setMessage(describeError(reason));
+    }
+  }
+  function autosave({ id, previous }: Draft, item: Item) {
+    const { history: _, reactions: __, updated: ___, ...rest } = item;
+    keep({
+      draft: {
+        child: selected,
+        id,
+        base: previous ? (previous.updated?.toMillis() ?? 0) : null,
+        item: JSON.parse(JSON.stringify(rest)),
+      },
+    });
+  }
   async function act(task: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);
@@ -334,7 +454,14 @@ export function Diary({
   const owns = (x: Item) =>
     admin ||
     (x.uid == uid && (write ? x.kind != "Cilj" : x.kind == "Komentar"));
-  const seesPhotos = (x: Item) => allPhotos || x.uid == uid;
+  const seesPhotos = (x: Item) =>
+    allPhotos || x.uid == uid || x.assignee == email;
+  /** Termin, dodeljen prijavljeni osebi, ki ga lahko izpolni ali popravi. */
+  const fills = (x?: Item) =>
+    !admin &&
+    !!x &&
+    x.assignee == email &&
+    (x.kind == "Načrt" || x.kind == "Zapis");
   function edit(item: Item, id = "") {
     setMessage("");
     const parent = item.kind == "Komentar" ? items[item.parent] : undefined;
@@ -361,14 +488,21 @@ export function Diary({
     const next: Item = {
       ...data,
       title: item.title.trim(),
-      uid: previous?.uid || uid,
-      author: previous?.author || me.name,
+      // Izpolnjen termin postane zapis osebe, ki ga je izpolnila.
+      uid: fills(previous) ? uid : previous?.uid || uid,
+      author: fills(previous) ? me.name : previous?.author || me.name,
       created: previous?.created || new Date().toISOString(),
       history: previous ? revise(previous, uid, me.name) : [],
       photos: [...item.photos],
     };
+    // Napredek cilja spreminjajo samo povezani zapisi, ne obrazec cilja.
+    if (next.kind == "Cilj") next.progress = previous?.progress ?? 0;
     // Napredek prispeva samo opravljen zapis, povezan s ciljem.
     if (next.kind != "Zapis" || !next.parent) delete next.gain;
+    if (next.milestones)
+      next.milestones = Object.fromEntries(
+        Object.entries(next.milestones).filter(([, m]) => m.title.trim()),
+      );
     if (!next.title) throw new UserError("Vpišite besedilo.");
     if (files.length + next.photos.length > 5)
       throw new UserError("Zapis ima lahko največ 5 fotografij.");
@@ -403,31 +537,33 @@ export function Diary({
       goals.map(([k]) => k),
     );
   }
+  const goalIds = () => goals.map(([k]) => k);
   function remove(id: string, item: Item) {
-    const comments = Object.entries(items).filter(
-      ([, v]) => v.kind == "Komentar" && v.parent == id,
-    );
-    const note = comments.length
-      ? " Izbrisani bodo tudi komentarji (" + comments.length + ")."
-      : "";
     const lost = goals.some(([k]) => k == item.parent) && item.gain;
-    const goalNote = lost ? " Cilju se odšteje " + lost + " %." : "";
-    if (!confirm("Izbrišem »" + item.title + "«?" + note + goalNote)) return;
+    const note = lost ? " Cilju se odšteje " + lost + " %." : "";
+    if (!confirm("Premaknem »" + item.title + "« v koš?" + note)) return;
     act(async () => {
-      const path = base + "/" + id;
-      await api.removeItem(
-        path,
-        item,
-        [
-          ...item.photos.map((photo) => path + "/images/" + photo.id),
-          ...comments.map(([key]) => base + "/" + key),
-        ],
-        goals.map(([k]) => k),
-      );
+      await api.trashItem(base + "/" + id, uid, me.name, goalIds());
+      setUndo({ id, title: item.title });
     });
   }
+  const restore = (id: string) =>
+    act(async () => {
+      await api.restoreItem(base + "/" + id, goalIds());
+      setUndo(undefined);
+    });
+  async function tick(goal: string, id: string, milestone: Milestone) {
+    try {
+      await api.tick(base + "/" + goal, id, milestone);
+      if (api.demo) setRevision((n) => n + 1);
+    } catch (reason) {
+      setMessage(describeError(reason));
+    }
+  }
   async function react(id: string, emoji?: string) {
-    const reaction = emoji ? { emoji, name: me.name } : undefined;
+    const reaction = emoji
+      ? { emoji, name: me.name, at: new Date().toISOString() }
+      : undefined;
     try {
       await api.react(base + "/" + id, uid, reaction);
       if (api.demo) {
@@ -465,6 +601,7 @@ export function Diary({
   const week = done.filter((x) => x.date >= monday(today) && x.date <= today);
   const photos = rows.flatMap(([k, x]) =>
     (seesPhotos(x) ? x.photos : []).map((p) => ({
+      id: k,
       x,
       path: base + "/" + k + "/images/" + p.id,
     })),
@@ -475,6 +612,10 @@ export function Diary({
     .slice(0, 4);
   const actions: EntryActions = {
     uid,
+    name: me.name,
+    comment: me.role != "Izvajalec",
+    fill: (id, item) => edit({ ...item, kind: "Zapis" }, id),
+    fills,
     write,
     items,
     category: findCategory,
@@ -489,7 +630,13 @@ export function Diary({
   const list = (rows: [string, Item][]) =>
     rows.length ? (
       rows.map(([id, item]) => (
-        <EntryCard key={id} id={id} item={item} actions={actions} />
+        <EntryCard
+          key={id}
+          id={id}
+          item={item}
+          focused={focus == id}
+          actions={actions}
+        />
       ))
     ) : (
       <p>V tem izboru še ni aktivnosti.</p>
@@ -544,8 +691,8 @@ export function Diary({
     <>
       {idleWarning && (
         <div className="idle-warning" role="alert">
-          Zaradi neaktivnosti boste v manj kot minuti odjavljeni. Neshranjen
-          vnos se bo izgubil.
+          Zaradi neaktivnosti boste v manj kot minuti odjavljeni. Besedilo je
+          shranjeno kot osnutek, izbrane fotografije pa se izgubijo.
           <button onClick={() => setIdleWarning(false)}>
             Ostani prijavljen
           </button>
@@ -563,6 +710,11 @@ export function Diary({
             >
               <Icon />
               {title}
+              {id == "pregled" && news.length > 0 && (
+                <span className="count" aria-label={news.length + " novosti"}>
+                  {news.length}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -584,6 +736,7 @@ export function Diary({
             onClick={() => setMenu(!menu)}
           >
             <Menu />
+            {news.length > 0 && <span className="dot" />}
           </button>
           {child?.avatar && (
             <img
@@ -614,6 +767,16 @@ export function Diary({
           </select>
           {api.demo && <small>DEMO</small>}
           {write && child && (
+            <button
+              onClick={() =>
+                edit(blank("Načrt", page == "koledar" ? date : today))
+              }
+            >
+              <CalendarDays />
+              Termin
+            </button>
+          )}
+          {write && child && (
             <Button
               onClick={() =>
                 edit(blank("Zapis", page == "koledar" ? date : today))
@@ -625,6 +788,26 @@ export function Diary({
           )}
         </header>
         <p role="status">{message}</p>
+        {personal?.draft && !draft && (
+          <article className="banner">
+            <span>
+              Imaš neshranjen osnutek
+              {personal.draft.item.title && (
+                <b> »{personal.draft.item.title}«</b>
+              )}
+            </span>
+            <button className="primary" onClick={resumeDraft}>
+              Nadaljuj
+            </button>
+            <button
+              onClick={() => {
+                if (confirm("Zavržem osnutek?")) keep({ draft: null });
+              }}
+            >
+              Zavrzi
+            </button>
+          </article>
+        )}
         {page == "pregled" ? (
           <section className="hero">
             <div className="land" />
@@ -695,16 +878,14 @@ export function Diary({
                 empty="Vrsta"
                 value={kind}
                 onChange={setKind}
-                options={["Zapis", "Načrt"]}
+                options={[
+                  { value: "Zapis", label: "Zapisi" },
+                  { value: "Načrt", label: "Termini" },
+                ]}
               />
               <button onClick={() => setReverse(!reverse)}>
                 {reverse ? "Najstarejši" : "Najnovejši"}
               </button>
-              {write && page == "koledar" && (
-                <button onClick={() => edit(blank("Načrt", date))}>
-                  Načrtuj
-                </button>
-              )}
             </div>
             {search && lo && hi && (
               <p>
@@ -732,6 +913,29 @@ export function Diary({
             ))}
           </div>
         )}
+        {page == "pregled" && (
+          <News
+            news={news}
+            open={openEntry}
+            clear={() =>
+              keep({
+                seen: {
+                  ...personal?.seen,
+                  [selected]: new Date().toISOString(),
+                },
+              })
+            }
+          />
+        )}
+        {page == "pregled" &&
+          rows.some(([, x]) => x.kind == "Načrt" && fills(x)) && (
+            <article>
+              <h2>Moji termini</h2>
+              {list(
+                rows.filter(([, x]) => x.kind == "Načrt" && fills(x)).reverse(),
+              )}
+            </article>
+          )}
         {page == "pregled" && (
           <div className="cols">
             <article>
@@ -770,15 +974,16 @@ export function Diary({
               />
               <article>
                 <h2>Aktivni cilji</h2>
-                {list(
-                  goals.filter(
+                <GoalList
+                  goals={goals.filter(
                     ([, x]) => !["Arhiviran", "Dosežen"].includes(x.status),
-                  ),
-                )}
+                  )}
+                  open={() => go("cilji")}
+                />
               </article>
             </div>
             <article>
-              <h2>Načrtovano</h2>
+              <h2>Prihajajoči termini</h2>
               {list(
                 rows
                   .filter(([, x]) => x.kind == "Načrt" && x.date >= today)
@@ -813,30 +1018,36 @@ export function Diary({
                   <button onClick={() => setDate(today)}>Danes</button>
                 </>
               )}
+              {admin && child && (
+                <CalendarImport
+                  base={base}
+                  categories={options.categories}
+                  uid={uid}
+                  name={me.name}
+                  email={email}
+                  child={{ id: selected, name: child.name }}
+                  people={people}
+                  done={(count) => {
+                    setRevision((n) => n + 1);
+                    setMessage("Uvoženih terminov: " + count);
+                  }}
+                />
+              )}
             </div>
             {["Mesec", "Teden"].includes(mode) && (
-              <div className="calendar">
-                {weekdays.map((day) => (
-                  <small key={day}>{day}</small>
-                ))}
-                {Array.from({ length: mode == "Teden" ? 7 : 42 }, (_, i) => {
-                  const day = shift(start, i),
-                    found = rows.filter(([, x]) => x.date == day);
-                  return (
-                    <button
-                      key={day}
-                      className={date == day ? "primary" : ""}
-                      onClick={() => setDate(day)}
-                    >
-                      {Number(day.slice(-2))}
-                      <small>
-                        {found.length || ""}{" "}
-                        {found.some(([, x]) => x.kind == "Načrt") ? "◆" : ""}
-                      </small>
-                    </button>
-                  );
-                })}
-              </div>
+              <Calendar
+                start={start}
+                week={mode == "Teden"}
+                month={month.slice(0, 7)}
+                selected={date}
+                rows={rows}
+                category={findCategory}
+                select={setDate}
+                open={(day, id) => {
+                  setDate(day);
+                  setFocus(id);
+                }}
+              />
             )}
           </article>
         )}
@@ -859,70 +1070,46 @@ export function Diary({
             )}
           </article>
         )}
-        {page == "galerija" && (
-          <div className="gallery">
-            {photos.length
-              ? photos.map((p) => (
-                  <article key={p.path}>
-                    <ImageView path={p.path} open={() => setZoom(p.path)} />
-                    <b>{p.x.title}</b>
-                    <small>
-                      {fmt(p.x.date)} · {p.x.author}
-                    </small>
-                    <button
-                      onClick={() => {
-                        go("dnevnik");
-                        setSearch(p.x.title);
-                      }}
-                    >
-                      V dnevnik
-                    </button>
-                  </article>
-                ))
-              : "Ni fotografij."}
-          </div>
+        {page == "dnevnik" && child && me.role != "Izvajalec" && (
+          <Trash child={selected} {...{ uid, admin, revision, restore, act }} />
         )}
+        {page == "galerija" && <GalleryPage photos={photos} zoom={setZoom} />}
         {photo && (
-          <div className="overlay">
-            <article role="dialog" aria-modal="true" aria-label="Fotografija">
-              <ImageView path={zoom} open={() => setZoom("")} />
-              <p>{photo.x.title}</p>
-              {[-1, 1].map((n) => (
-                <button
-                  key={n}
-                  onClick={() =>
-                    setZoom(
-                      photos[
-                        (photos.indexOf(photo) + n + photos.length) %
-                          photos.length
-                      ].path,
-                    )
-                  }
-                >
-                  {n < 0 ? "Nazaj" : "Naprej"}
-                </button>
-              ))}
-              <button onClick={() => setZoom("")}>Zapri</button>
-            </article>
-          </div>
+          <Lightbox
+            {...{ photos, photo }}
+            zoom={setZoom}
+            open={(id) => openEntry(id)}
+          />
         )}
         {page == "cilji" && (
-          <article>
-            {admin && child && (
-              <button onClick={() => edit(blank("Cilj"))}>
-                <Plus />
-                Dodaj cilj
-              </button>
-            )}
-            {list(goals)}
-          </article>
+          <GoalsPage
+            goals={goals}
+            actions={{
+              ...actions,
+              add: admin && child ? () => edit(blank("Cilj")) : undefined,
+              tick,
+              linked: (goal) => api.linkedTo(base, viewer, goal),
+            }}
+          />
+        )}
+        {undo && (
+          <div className="toast" role="status">
+            »{undo.title}« je v košu.
+            <button onClick={() => restore(undo.id)}>Razveljavi</button>
+            <button aria-label="Skrij" onClick={() => setUndo(undefined)}>
+              <X />
+            </button>
+          </div>
         )}
         {statistics && (
           <StatisticsPage
             {...{ admin, from, to, rows, omit, setOmit, pictures, setPictures }}
             {...{ compared, setCompared, categoryName, act, setMessage }}
             path={base}
-            goals={list(goals)}
+            child={child?.name ?? ""}
+            goals={<GoalList goals={goals} open={() => go("cilji")} />}
+            goalRows={goals}
+            categories={allowed.categories}
           />
         )}
         {page == "nastavitve" && (
@@ -947,20 +1134,50 @@ export function Diary({
             goals={goals}
             advanced={preferences.advanced}
             {...{ admin, busy, message }}
+            filling={fills(draft.previous)}
+            assignees={Object.entries(people)
+              .filter(
+                ([, p]) =>
+                  p.active &&
+                  p.role != "Administrator" &&
+                  p.role != "Bralec" &&
+                  p.children.includes(selected),
+              )
+              .map(([value, p]) => ({ value, label: p.name }))}
+            guests={Object.entries(people)
+              .filter(
+                ([, p]) =>
+                  p.active &&
+                  p.role == "Izvajalec" &&
+                  p.children.includes(selected),
+              )
+              .map(([value, p]) => ({ value, label: p.name }))}
             options={allowed}
             viewers={(item) =>
-              Object.values(people)
+              Object.entries(people)
                 .filter(
-                  (p) =>
+                  ([address, p]) =>
                     p.active &&
                     (p.role == "Administrator" ||
                       p.children.includes(selected)) &&
-                    canSee(p, item),
+                    canSee(address, p, item),
                 )
-                .map((p) => p.name)
+                .map(([, p]) => p.name)
             }
-            close={() => setDraft(undefined)}
-            submit={(item, files) => act(() => submit(draft, item, files))}
+            resumed={draft.resumed}
+            templates={personal?.templates ?? []}
+            setTemplates={(templates) => keep({ templates })}
+            autosave={(item) => autosave(draft, item)}
+            close={() => {
+              setDraft(undefined);
+              if (personal?.draft?.id == draft.id) keep({ draft: null });
+            }}
+            submit={(item, files) =>
+              act(async () => {
+                await submit(draft, item, files);
+                if (personal?.draft) await keep({ draft: null });
+              })
+            }
           />
         )}
       </main>

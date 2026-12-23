@@ -1,5 +1,22 @@
 # Spremembe
 
+## 0.5.0
+
+Pravila in indekse Firestore posodobite pred aplikacijo.
+
+- Pregled pokaže, kaj je novega od zadnjega obiska: zapise, komentarje in odzive na lastne vnose.
+- Krajši obrazec za zapis in predloge za ponavljajoče se vnose.
+- Neshranjen vnos se sproti shrani kot osnutek.
+- Izbrisani zapisi gredo v koš za 30 dni in jih je mogoče obnoviti.
+- Cilji imajo mejnike in graf poteka. Napredek se spreminja samo z zapisi.
+- Prenovljena galerija po mesecih s celozaslonskim ogledom.
+- Poročilo za tisk in PDF z izbiro kategorij, uvodom, povzetkom in cilji.
+- V Nastavitvah ima administrator zavihek Navodila z dogovorjenimi pravili.
+- Uvoz izbranih dogodkov iz Google koledarja kot terminov (administrator, bralni dostop).
+- Povabljene iz dogodka je ob uvozu mogoče dodati kot izvajalce in jim dodeliti termin.
+- Koledar pokaže uro in naslov kar na dnevu. Načrti se zdaj imenujejo termini in so ločeni od zapisov.
+- Administrator lahko termin dodeli osebi. Nova vloga Izvajalec ne dodaja zapisov, ampak izpolni samo svoje termine. Vpogled v druge zapise dobi le po kategorijah ali pri posameznem zapisu.
+
 ## 0.4.0
 
 Pravila in indekse Firestore posodobite pred aplikacijo.

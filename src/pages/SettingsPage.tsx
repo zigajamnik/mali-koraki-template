@@ -1,6 +1,7 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
 import {
   Baby,
+  BookOpen,
   Database,
   Palette,
   SlidersHorizontal,
@@ -12,6 +13,7 @@ import { BackupSettings } from "./settings/BackupSettings";
 import { CategorySettings } from "./settings/CategorySettings";
 import { ChildSettings } from "./settings/ChildSettings";
 import { DisplaySettings } from "./settings/DisplaySettings";
+import { Guide } from "./settings/Guide";
 import { PeopleSettings } from "./settings/PeopleSettings";
 
 export type SettingsProps = {
@@ -39,6 +41,7 @@ const tabs = [
   { title: "Osebe", Icon: Users, Panel: PeopleSettings },
   { title: "Kategorije", Icon: Palette, Panel: CategorySettings },
   { title: "Podatki", Icon: Database, Panel: BackupSettings },
+  { title: "Navodila", Icon: BookOpen, Panel: Guide },
 ];
 export function SettingsPage(props: SettingsProps) {
   const [active, setActive] = useState(0);

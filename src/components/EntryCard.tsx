@@ -1,9 +1,15 @@
+import { useEffect, useRef } from "react";
 import { blank, fmt, iso, type Category, type Item, type List } from "../model";
 import { ImageView } from "./Photos";
 import { Reactions, SocialSummary } from "./Reactions";
 
 export type EntryActions = {
   uid: string;
+  name: string;
+  /** Ali lahko oseba komentira. */
+  comment: boolean;
+  fill: (id: string, item: Item) => void;
+  fills: (item: Item) => boolean;
   write: boolean;
   items: List<Item>;
   category: (item: Item) => Category | undefined;
@@ -18,9 +24,12 @@ export type EntryActions = {
 export function EntryCard({
   id,
   item,
+  focused,
   actions,
 }: {
   id: string;
+  /** Zapis, odprt iz novosti ali galerije. */
+  focused: boolean;
   item: Item;
   actions: EntryActions;
 }) {
@@ -33,8 +42,14 @@ export function EntryCard({
   const activities = linked
     .filter(([, v]) => v.kind != "Komentar")
     .sort(([, a], [, b]) => b.date.localeCompare(a.date));
+  const card = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!focused || !card.current) return;
+    card.current.open = true;
+    card.current.scrollIntoView({ block: "center" });
+  }, [focused]);
   return (
-    <details>
+    <details ref={card}>
       <summary>
         <i
           style={{
@@ -48,27 +63,21 @@ export function EntryCard({
           <b>{item.title}</b>
           <small>
             {category?.name ?? item.category} · {item.author}{" "}
-            {item.kind == "Načrt" ? " · Načrt" : ""}
+            {item.kind == "Načrt" ? " · Termin" : ""}
+            {item.kind == "Načrt" && item.date < iso() ? " · ni izpolnjen" : ""}
             {item.audience == "Družina" ? " · 🔒 Skrito" : ""}
           </small>
           <SocialSummary item={item} comments={comments.length} />
         </span>
-        {item.kind == "Cilj" ? (
-          <span>
-            <progress value={item.progress} max={100} />
-            {item.progress} %
-          </span>
-        ) : (
-          <small>
-            {item.date == iso() ? "Danes" : fmt(item.date)} {item.time}
-            <br />
-            {item.minutes || "–"} min
-          </small>
-        )}
+        <small>
+          {item.date == iso() ? "Danes" : fmt(item.date)} {item.time}
+          <br />
+          {item.minutes || "–"} min
+        </small>
       </summary>
       <p className="whitespace-pre-line">{item.details}</p>
       <p>
-        {item.kind == "Cilj" ? item.status + " " + item.end : item.mood}{" "}
+        {item.mood != "Ni ocenjeno" && item.mood}{" "}
         {items[item.parent] && "🎯 " + items[item.parent].title}
         {item.gain ? " · +" + item.gain + " %" : ""}
       </p>
@@ -94,13 +103,18 @@ export function EntryCard({
       })}
       <Reactions item={item} uid={uid} react={(emoji) => react(id, emoji)} />
       <div className="flex flex-wrap gap-2">
-        {item.kind != "Cilj" && (
+        {actions.comment && item.kind != "Cilj" && (
           <button
             onClick={() =>
               edit({ ...blank("Komentar", item.date), parent: id })
             }
           >
             Komentiraj
+          </button>
+        )}
+        {actions.fills(item) && !owns(item) && (
+          <button className="primary" onClick={() => actions.fill(id, item)}>
+            {item.kind == "Načrt" ? "Izpolni" : "Popravi"}
           </button>
         )}
         {owns(item) && (
@@ -122,6 +136,7 @@ export function EntryCard({
                 date: iso(),
                 photos: [],
                 gain: undefined,
+                assignee: undefined,
                 history: [],
                 reactions: undefined,
                 updated: undefined,

@@ -63,6 +63,7 @@ try {
   p.once("dialog", (d) => d.dismiss());
   await p.getByLabel("Zapri", { exact: true }).click();
   const yesterday = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  await p.locator(".overlay summary", { hasText: "Več podatkov" }).click();
   await p.getByLabel("Datum", { exact: true }).fill(yesterday);
   await click("Shrani");
   await p.locator(".overlay").waitFor({ state: "hidden" });
@@ -70,6 +71,14 @@ try {
   await entry().getByText("Odlično!").waitFor();
   await entry().getByText("❤️ ti").nth(1).waitFor();
   await entry().getByText("Zgodovina").waitFor();
+  // Neshranjen vnos ostane kot osnutek in ga je mogoče nadaljevati.
+  await click("Nov zapis");
+  await p.getByLabel("Naslov", { exact: true }).fill("Osnutek");
+  await p.waitForTimeout(3500);
+  await p.evaluate(() => (location.hash = "#/cilji"));
+  await p.getByRole("heading", { name: /Cilji/ }).first().waitFor();
+  p.once("dialog", (d) => d.accept());
+  await p.getByLabel("Zapri", { exact: true }).click();
   // Gumb Nazaj in osvežitev ohranita stran.
   await click("Cilji");
   await p.goBack();
@@ -128,7 +137,8 @@ try {
   await pass();
   p.once("dialog", (d) => d.accept());
   await p.locator("input[accept='.zip']").setInputFiles(".local/demo.zip");
-  await p.getByText("Končano").waitFor();
+  // Odšifriranje arhiva lahko traja dlje od privzetega roka.
+  await p.getByText("Končano").waitFor({ timeout: 20000 });
   await click("Dnevnik");
   await p.getByText("Poskus", { exact: true }).waitFor();
   await click("Nastavitve");
@@ -180,14 +190,14 @@ try {
   await p.locator(".overlay").getByText("Shrani", { exact: true }).click();
   await p.locator(".overlay").waitFor({ state: "hidden" });
   await click("Cilji");
-  await p.locator("main summary", { hasText: "70 %" }).waitFor();
+  await p.locator(".goal-card header strong", { hasText: "70 %" }).waitFor();
   await click("Dnevnik");
   await click("Beremo");
   p.once("dialog", (d) => d.accept());
   await click("Izbriši");
   await p.getByText("Beremo", { exact: true }).waitFor({ state: "detached" });
   await click("Cilji");
-  await p.locator("main summary", { hasText: "65 %" }).waitFor();
+  await p.locator(".goal-card header strong", { hasText: "65 %" }).waitFor();
   await click("Nov zapis");
   await p.getByLabel("Naslov", { exact: true }).fill("Skrito");
   await p.getByText("Vidijo: Ana Novak, Luka Kralj").waitFor();
@@ -196,6 +206,82 @@ try {
   await p.locator(".overlay").waitFor({ state: "hidden" });
   await click("Dnevnik");
   await p.getByText("🔒 Skrito").first().waitFor();
+  // Administrator rezervira termin in ga dodeli osebi.
+  await click("Termin");
+  await p.getByLabel("Naslov", { exact: true }).fill("Obravnava");
+  await p.getByLabel("Dodeli osebi").selectOption("luka@example.test");
+  await p.locator(".overlay").getByText("Shrani", { exact: true }).click();
+  await p.locator(".overlay").waitFor({ state: "hidden" });
+  // Koledar pokaže termin z uro na dnevu in ga na klik odpre.
+  await click("Koledar");
+  await p.locator(".calendar .event.planned").first().click();
+  await p.locator("main details[open]").first().waitFor();
+  await click("Koledar");
+  await click("Uvozi iz Google koledarja");
+  await click("Naloži dogodke");
+  await p.getByRole("checkbox", { name: /Logoped/ }).check();
+  await p.getByRole("checkbox", { name: /logoped@example/ }).check();
+  await p.getByLabel("Ime za logoped@example.test").waitFor();
+  await click("Uvozi (1)");
+  await p.getByRole("dialog", { name: "Vabilo" }).waitFor();
+  await p.getByRole("button", { name: "Zapri" }).click();
+  await p.getByText("Uvoženih terminov: 1").waitFor();
+  await click("Uvozi iz Google koledarja");
+  await click("Naloži dogodke");
+  await p.getByText(/že v dnevniku/).waitFor();
+  await p.getByRole("button", { name: "Zapri" }).click();
+  await click("Nastavitve");
+  await tab("Navodila");
+  await p.getByText("Kdo kaj vidi").click();
+  await p.getByText(/O vidnosti odloča samo administrator/).waitFor();
+  // Koš: izbris, razveljavitev in obnova.
+  await click("Dnevnik");
+  await click("Nov zapis");
+  await p.getByLabel("Naslov", { exact: true }).fill("Za koš");
+  p.once("dialog", (d) => d.accept("Vaja"));
+  await click("Shrani kot predlogo");
+  await p.locator(".overlay").getByText("Shrani", { exact: true }).click();
+  await p.locator(".overlay").waitFor({ state: "hidden" });
+  await click("Dnevnik");
+  await click("Za koš");
+  p.once("dialog", (d) => d.accept());
+  await click("Izbriši");
+  await click("Razveljavi");
+  await p.getByText("Za koš", { exact: true }).first().waitFor();
+  await click("Za koš");
+  p.once("dialog", (d) => d.accept());
+  await click("Izbriši");
+  await click("Koš");
+  await p
+    .locator(".trash-row", { hasText: "Za koš" })
+    .getByText("Obnovi")
+    .click();
+  await p
+    .locator(".trash-row", { hasText: "Za koš" })
+    .waitFor({ state: "detached" });
+  await p.locator("main details summary", { hasText: "Za koš" }).waitFor();
+  // Cilj: mejnik, brez ročnega napredka in potek.
+  await click("Cilji");
+  await click("Dodaj cilj");
+  assert.equal(await p.getByLabel("Napredek (%)").count(), 0);
+  await p.getByLabel("Kaj želimo doseči").fill("Nov korak");
+  await click("Dodaj mejnik");
+  await p.getByLabel("Mejnik", { exact: true }).fill("Prvi mejnik");
+  await p.locator(".overlay").getByText("Shrani", { exact: true }).click();
+  await p.locator(".overlay").waitFor({ state: "hidden" });
+  await p.getByLabel("Prvi mejnik").check();
+  await p.locator(".milestones .done", { hasText: "Prvi mejnik" }).waitFor();
+  // Galerija, poročilo in novosti.
+  await click("Galerija");
+  await p.locator(".album figure button").first().click();
+  await p.getByRole("button", { name: "Odpri zapis" }).click();
+  await p.getByRole("heading", { name: /Dnevnik/ }).waitFor();
+  await click("Statistika");
+  await p.getByRole("heading", { name: /Poročilo o napredku/ }).waitFor();
+  await p.locator("nav button", { hasText: "Pregled" }).click();
+  await p.getByText("Novo od zadnjega obiska").waitFor();
+  await click("Označi kot pregledano");
+  await p.getByText("Novo od zadnjega obiska").waitFor({ state: "hidden" });
   await click("Nastavitve");
   await tab("Osebe");
   await click("Preveri starejše zapise");

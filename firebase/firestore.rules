@@ -13,7 +13,11 @@ service cloud.firestore {
  allow get: if (google() && id==email()) || admin();
  allow list: if admin();
  allow delete: if admin() && id!=email();
- allow create,update: if admin() && id!=email() && incoming().keys().hasOnly(['role','name','relation','children','active','updated','family','photos','categories']) && incoming().get('categories',[]) is list && incoming().get('family',true) is bool && incoming().get('photos',true) is bool && incoming().role in ['Administrator','Urednik','Bralec'] && incoming().children is list && incoming().active is bool && incoming().name is string;
+ allow create,update: if admin() && id!=email() && incoming().keys().hasOnly(['role','name','relation','children','active','updated','family','photos','categories']) && incoming().get('categories',[]) is list && incoming().get('family',true) is bool && incoming().get('photos',true) is bool && incoming().role in ['Administrator','Urednik','Bralec','Izvajalec'] && incoming().children is list && incoming().active is bool && incoming().name is string;
+ }
+ match /personal/{uid} {
+ allow get: if active() && uid==request.auth.uid;
+ allow create,update: if active() && uid==request.auth.uid && incoming().keys().hasOnly(['seen','draft','templates','updated']) && incoming().get('seen',{}) is map && incoming().get('templates',[]) is list && incoming().get('templates',[]).size()<=20;
  }
  match /preferences/{uid} {
  allow get: if active() && uid==request.auth.uid;
@@ -34,10 +38,16 @@ service cloud.firestore {
  function writable(){return get(/databases/$(database)/documents/children/$(c)).data.get('deleting',false)==false;}
  allow list: if admin();
  allow create,update: if admin() && (resource==null || resource.data.get('deleting',false)==false) && incoming().keys().hasOnly(['name','year','description','updated','avatar']) && (!('avatar' in incoming()) || (incoming().avatar is bytes && incoming().avatar.size()<=32000 && incoming().avatar.size()>0 && incoming().avatar.size()<=getAfter(/databases/$(database)/documents/settings/main).data.max)) && incoming().name is string && incoming().name.size()>0;
+ match /trash/{t}{
+ function source(){return /databases/$(database)/documents/children/$(c)/items/$(t);}
+ allow read: if admin() || (member(c) && resource.data.uid==request.auth.uid);
+ allow create,update: if member(c) && writable() && incoming().keys().hasOnly(['entry','uid','by','updated']) && incoming().uid==request.auth.uid && incoming().by==me().name && incoming().updated==request.time && incoming().entry==get(source()).data && !existsAfter(source());
+ allow delete: if admin() || (member(c) && resource.data.uid==request.auth.uid && existsAfter(source()));
+ }
  match /items/{i}{
  function photo(photos,n){let p=photos[n]; return p.id is string && p.id.matches('[a-zA-Z0-9_-]+') && p.size is int && p.size<=250000 && p.mime=='image/webp';}
  function gallery(p){let n=p.size(); return n==0 || (n<=5 && photo(p,0) && (n<2 || photo(p,1)) && (n<3 || photo(p,2)) && (n<4 || photo(p,3)) && (n<5 || photo(p,4)));}
- function valid(d){return d.keys().hasOnly(['kind','date','title','category','time','minutes','mood','details','notes','response','good','hard','next','parent','end','progress','status','author','uid','created','history','photos','updated','reactions','audience','gain','source']) && d.get('gain',0) is int && d.get('gain',0)>=0 && d.get('gain',0)<=100 && d.audience in ['Vsi','Družina']
+ function valid(d){return d.keys().hasOnly(['kind','date','title','category','time','minutes','mood','details','notes','response','good','hard','next','parent','end','progress','status','author','uid','created','history','photos','updated','reactions','audience','gain','source','milestones','marked','reactedAt','assignee','viewers']) && d.get('assignee','') is string && d.get('viewers',[]) is list && d.get('viewers',[]).size()<=20 && d.get('milestones',{}) is map && d.get('milestones',{}).size()<=20 && d.get('gain',0) is int && d.get('gain',0)>=0 && d.get('gain',0)<=100 && d.audience in ['Vsi','Družina']
  && d.kind in ['Cilj','Zapis','Komentar','Načrt'] && d.title is string && d.title.size()>0 && d.title.size()<2000 && d.date is string && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.category is string && (d.kind=='Komentar'||d.category.size()>0)
  && d.minutes is int && d.minutes>=0 && d.progress is int && d.progress>=0 && d.progress<=100 && d.history is list && d.photos is list && gallery(d.photos) && d.details is string && d.notes is string && d.response is string && d.good is string && d.hard is string && d.next is string && d.status is string && d.mood is string && d.end is string && d.created is string && d.updated==request.time && d.parent is string && d.time is string && d.author is string && d.uid is string;}
  function reactions(d){return d.get('reactions',{});}
@@ -47,11 +57,17 @@ service cloud.firestore {
  function item(id){return /databases/$(database)/documents/children/$(c)/items/$(id);}
  function current(p){return google() && p.active==true && c in p.children;}
  function clear(p,d){return (p.get('family',true)==true || d.audience=='Vsi') && (!('categories' in p) || d.category in p.categories);}
- function sees(d){let p=me(); return google() && p.active==true && (p.role=='Administrator' || (c in p.children && clear(p,d)));}
+ function assigned(d){return d.get('assignee','')==email();}
+ function shared(d){return email() in d.get('viewers',[]);}
+ function open(p,d){return (p.role!='Izvajalec' || 'categories' in p) && clear(p,d);}
+ function sees(d){let p=me(); return google() && p.active==true && (p.role=='Administrator' || (c in p.children && (assigned(d) || shared(d) || open(p,d))));}
+ function filled(d,o,p){return c in p.children && assigned(o) && assigned(d) && d.uid==request.auth.uid && d.author==p.name && d.created==o.created
+ && o.kind in ['Načrt','Zapis'] && d.kind=='Zapis' && d.category==o.category && d.date==o.date && d.parent==o.parent && d.audience==o.audience && d.get('viewers',[])==o.get('viewers',[]);}
  function commentable(d){return d.kind!='Komentar' || follows(d,get(item(d.parent)).data);}
  function follows(d,p){return d.category==p.category && (d.audience=='Družina' || p.audience=='Vsi');}
  function changeable(d,o){let p=me(); return google() && p.active==true
- && (p.role=='Administrator' || (c in p.children && (p.role=='Urednik' || o.kind=='Komentar')
+ && (p.role=='Administrator' || filled(d,o,p) || (c in p.children && (p.role=='Urednik' || (p.role=='Bralec' && o.kind=='Komentar'))
+ && d.get('assignee','')==o.get('assignee','') && d.get('viewers',[])==o.get('viewers',[])
  && o.uid==request.auth.uid && d.uid==o.uid && d.author==o.author && d.created==o.created
  && o.kind!='Cilj' && (d.kind==o.kind || (o.kind=='Načrt' && d.kind=='Zapis'))
  && d.audience==o.get('audience','Družina') && clear(p,o) && clear(p,d) && commentable(d)))
@@ -63,31 +79,41 @@ service cloud.firestore {
  function clamp(n){return n<0 ? 0 : (n>100 ? 100 : n);}
  function advanced(d,o){let p=me(); let s=item(d.source); let kept=existsAfter(s);
  return o.kind=='Cilj' && d.diff(o).affectedKeys().hasOnly(['progress','source','updated']) && d.updated==request.time
- && google() && p.active==true && (p.role=='Administrator' || (p.role=='Urednik' && c in p.children && clear(p,o)
- && (kept ? getAfter(s) : get(s)).data.uid==request.auth.uid))
+ && google() && p.active==true && (p.role=='Administrator' || (c in p.children && sees(o) && (kept ? getAfter(s) : get(s)).data.uid==request.auth.uid
+ && (p.role=='Urednik' || (p.role=='Izvajalec' && assigned((kept ? getAfter(s) : get(s)).data)))))
  && d.progress==clamp(o.progress+(kept ? gain(getAfter(s).data) : 0)-(exists(s) ? gain(get(s).data) : 0));}
- function reacted(d,o){return d.diff(o).affectedKeys().hasOnly(['reactions']) && d.reactions is map
+ function reacted(d,o){return d.diff(o).affectedKeys().hasOnly(['reactions','reactedAt']) && d.reactions is map && d.get('reactedAt','') is string
  && d.reactions.diff(reactions(o)).affectedKeys().hasOnly([request.auth.uid])
- && (!(request.auth.uid in d.reactions) || (d.reactions[request.auth.uid].keys().hasOnly(['emoji','name']) && d.reactions[request.auth.uid].emoji in ['❤️','👏','🎉','😊','💪'] && d.reactions[request.auth.uid].name==me().name));}
- function removedWithParent(d){return edit(c) && d.kind=='Komentar'
- && get(/databases/$(database)/documents/children/$(c)/items/$(d.parent)).data.uid==request.auth.uid
- && !existsAfter(/databases/$(database)/documents/children/$(c)/items/$(d.parent));}
- function mine(d){let p=me(); return current(p) && d.uid==request.auth.uid && d.kind!='Cilj' && (p.role=='Urednik' || d.kind=='Komentar') && clear(p,d);}
+ && (!(request.auth.uid in d.reactions) || (d.reactions[request.auth.uid].keys().hasOnly(['emoji','name','at']) && d.reactions[request.auth.uid].get('at','') is string && d.reactions[request.auth.uid].emoji in ['❤️','👏','🎉','😊','💪'] && d.reactions[request.auth.uid].name==me().name));}
+ function ticked(d,o){let p=me(); let m=d.milestones[d.marked];
+ return o.kind=='Cilj' && d.diff(o).affectedKeys().hasOnly(['milestones','marked','updated']) && d.updated==request.time
+ && google() && p.active==true && (p.role=='Administrator' || (p.role=='Urednik' && c in p.children && clear(p,o)))
+ && d.milestones.diff(o.milestones).affectedKeys().hasOnly([d.marked])
+ && m.diff(o.milestones[d.marked]).affectedKeys().hasOnly(['done','by']) && m.done is string && (m.by=='' || m.by==p.name);}
+ function trash(id){return /databases/$(database)/documents/children/$(c)/trash/$(id);}
+ function restored(d){let p=me(); let t=get(trash(i)).data; return google() && p.active==true
+ && (p.role=='Administrator' || (c in p.children && t.uid==request.auth.uid && t.entry.uid==request.auth.uid
+ && (p.role=='Urednik' || t.entry.kind=='Komentar') && clear(p,t.entry) && commentable(d)))
+ && d.diff(t.entry).affectedKeys().hasOnly(['updated']) && d.updated==request.time && !existsAfter(trash(i));}
+ function mine(d){let p=me(); return current(p) && d.uid==request.auth.uid && d.kind!='Cilj' && (p.role=='Urednik' || (p.role=='Bralec' && d.kind=='Komentar')) && clear(p,d);}
+ function filler(d){let p=me(); return current(p) && d.uid==request.auth.uid && assigned(d);}
  allow get: if sees(resource.data) || (resource==null && member(c));
  allow list: if sees(resource.data);
- allow create: if writable() && valid(incoming()) && (admin() || (mine(incoming()) && commentable(incoming()) && (incoming().audience=='Vsi' || incoming().kind=='Komentar') && incoming().author==me().name && incoming().history.size()==0 && reactions(incoming()).size()==0));
+ allow create: if writable() && valid(incoming()) && (admin() || (mine(incoming()) && commentable(incoming()) && (incoming().audience=='Vsi' || incoming().kind=='Komentar') && incoming().author==me().name && incoming().get('assignee','')=='' && incoming().get('viewers',[]).size()==0 && incoming().history.size()==0 && reactions(incoming()).size()==0));
+ allow create: if writable() && restored(incoming());
+ allow update: if resource.data.kind=='Cilj' && ticked(incoming(),resource.data) && writable();
  allow update: if reacted(incoming(),resource.data) && sees(resource.data) && writable();
  allow update: if resource.data.kind=='Cilj' && advanced(incoming(),resource.data) && writable();
  allow update: if relabelled(incoming(),resource.data) && writable();
  allow update: if changeable(incoming(),resource.data) && valid(incoming()) && writable();
- allow delete: if admin() || mine(resource.data) || removedWithParent(resource.data);
+ allow delete: if admin() || mine(resource.data);
  match /images/{p}{
  function parent(){return getAfter(/databases/$(database)/documents/children/$(c)/items/$(i)).data;}
- function viewable(){let p=me(); let d=get(item(i)).data; return current(p) && clear(p,d) && (p.get('photos',true)==true || d.uid==request.auth.uid);}
+ function viewable(){let p=me(); let d=get(item(i)).data; return current(p) && (assigned(d) || ((shared(d) || open(p,d)) && (p.get('photos',true)==true || d.uid==request.auth.uid)));}
  allow read: if admin() || viewable();
  function linked(d,n){return d.photos.size()>n && d.photos[n].id==p && d.photos[n].size==incoming().data.size();}
- allow create: if writable() && (admin() || mine(parent())) && parent().kind=='Zapis' && incoming().keys().hasOnly(['data','updated']) && incoming().data is bytes && (linked(parent(),0)||linked(parent(),1)||linked(parent(),2)||linked(parent(),3)||linked(parent(),4)) && incoming().data.size()>0 && incoming().data.size()<=250000 && incoming().data.size()<=getAfter(/databases/$(database)/documents/settings/main).data.max;
- allow delete: if admin() || mine(get(/databases/$(database)/documents/children/$(c)/items/$(i)).data);
+ allow create: if writable() && (admin() || mine(parent()) || filler(parent())) && parent().kind=='Zapis' && incoming().keys().hasOnly(['data','updated']) && incoming().data is bytes && (linked(parent(),0)||linked(parent(),1)||linked(parent(),2)||linked(parent(),3)||linked(parent(),4)) && incoming().data.size()>0 && incoming().data.size()<=250000 && incoming().data.size()<=getAfter(/databases/$(database)/documents/settings/main).data.max;
+ allow delete: if admin() || mine(get(/databases/$(database)/documents/children/$(c)/items/$(i)).data) || filler(get(/databases/$(database)/documents/children/$(c)/items/$(i)).data);
  }
  }
  }
