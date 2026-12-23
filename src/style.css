@@ -1406,15 +1406,6 @@ legend {
 .import .events small {
   color: var(--muted);
 }
-.import-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-.overlay article.import {
-  width: min(640px, 94vw);
-}
 .import .filters label {
   display: flex;
   gap: 8px;
@@ -1487,4 +1478,302 @@ header button.appointment + button {
   header button svg:not(:only-child) {
     display: none;
   }
+}
+.overlay article.sheet {
+  width: min(560px, 100%);
+  max-height: 92dvh;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 0;
+  box-shadow: 0 24px 60px #0d1f1850;
+  animation: rise 0.22s ease-out;
+}
+.overlay article.sheet.wide {
+  width: min(680px, 100%);
+}
+@keyframes rise {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+}
+.sheet.tone-green {
+  --tone: #2f7a58;
+}
+.sheet.tone-blue {
+  --tone: #4a6fae;
+}
+.sheet.tone-amber {
+  --tone: #b7791f;
+}
+.sheet.tone-violet {
+  --tone: #7c62b3;
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  background: color-mix(in srgb, var(--tone) 13%, var(--paper));
+}
+.sheet-head > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-head h2 {
+  margin: 0;
+}
+.sheet-head small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.sheet-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--tone);
+  color: #fff;
+}
+.overlay button.sheet-close {
+  flex: 0 0 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.sheet-body {
+  overflow: auto;
+  padding: 18px 20px 0;
+}
+.sheet-body::after {
+  content: "";
+  display: block;
+  height: 18px;
+}
+.sheet-body:has(.sheet-foot)::after {
+  display: none;
+}
+.sheet form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+}
+.sheet form label:not(.chip, .pick, .drop) {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.sheet label small {
+  font-weight: 400;
+  color: var(--muted);
+}
+.sheet input:not([type="checkbox"], [type="radio"]):focus,
+.sheet textarea:focus,
+.sheet select:focus {
+  outline: 2px solid var(--tone);
+  outline-offset: -1px;
+}
+.sheet fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.sheet legend {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.sheet .pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.pick i {
+  font-style: normal;
+}
+.pick input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.pick:has(:checked) {
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 14%, var(--paper));
+  font-weight: 650;
+}
+.pick:has(:focus-visible) {
+  outline: 2px solid var(--tone);
+}
+.drop {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 2px dashed var(--line);
+  border-radius: 14px;
+  cursor: pointer;
+}
+.drop:hover,
+.drop:focus-within {
+  border-color: var(--tone);
+}
+.drop > input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.drop .thumbs {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.drop .thumbs img {
+  width: 68px;
+  height: 68px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.sheet .photo-chip {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.sheet details {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0 14px;
+}
+.sheet details > summary {
+  padding: 13px 0;
+  border: 0;
+  background: none;
+}
+.sheet details > summary::after {
+  content: "›";
+  margin-left: auto;
+  font-size: 22px;
+  line-height: 1;
+  transition: transform 0.18s;
+}
+.sheet details[open] > summary::after {
+  transform: rotate(90deg);
+}
+.sheet details[open] {
+  padding-bottom: 14px;
+}
+.sheet details > :not(summary) {
+  margin-top: 12px;
+}
+.sheet .who {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--bg);
+}
+.sheet .hint,
+.sheet .who small {
+  color: var(--muted);
+  margin: 0;
+}
+.sheet-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 4px -20px 0;
+  padding: 14px 20px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+.sheet-foot p {
+  flex-basis: 100%;
+  margin: 0;
+  color: #b3402b;
+}
+.sheet-foot p:empty {
+  display: none;
+}
+.sheet-foot > .primary,
+.sheet-foot > .cta {
+  flex: 1;
+}
+.sheet .cta {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 11px;
+  background: #245742;
+  color: #fff;
+  font-weight: 600;
+}
+.sheet .letter {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+  margin-bottom: 12px;
+}
+.sheet .filters {
+  margin-bottom: 12px;
+}
+@media (max-width: 600px) {
+  .overlay:has(.sheet) {
+    padding: 0;
+    place-items: end stretch;
+  }
+  .overlay article.sheet,
+  .overlay article.sheet.wide {
+    width: 100%;
+    max-height: 94dvh;
+    border-radius: 22px 22px 0 0;
+  }
+}
+.overlay form > .sheet-foot {
+  width: auto;
+}
+.sheet-body:has(.sheet-foot) {
+  padding-bottom: 0;
+}
+.sheet .pick {
+  padding: 6px 11px;
+  gap: 6px;
+}
+.sheet .picks {
+  gap: 6px;
+}
+.sheet form {
+  margin: 0;
+  padding: 0;
+  border: 0;
 }

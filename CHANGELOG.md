@@ -1,5 +1,11 @@
 # Spremembe
 
+## 0.6.0
+
+- Prenovljena okna: barvna glava, vedno viden gumb Shrani, na telefonu od spodaj.
+- Kategorija in počutje sta gumba, fotografije imajo predogled.
+- Osebo je mogoče dodeliti le terminu. Novo osebo lahko dodate kar iz obrazca termina.
+
 ## 0.5.1
 
 - Popravek: po shranjevanju osebe ali profila je obrazec lahko pokazal stare podatke.

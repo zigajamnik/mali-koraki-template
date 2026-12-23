@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { X } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 import * as api from "../service";
 import {
   CalendarError,
@@ -10,6 +10,7 @@ import { describeError, UserError } from "../errors";
 import {
   blank,
   fmt,
+  guestPerson,
   iso,
   shift,
   type Category,
@@ -17,6 +18,7 @@ import {
   type Person,
 } from "../model";
 import { Invitation } from "./Invitation";
+import { Modal } from "./Modal";
 import { Select } from "./Select";
 
 export function CalendarImport({
@@ -141,16 +143,10 @@ export function CalendarImport({
       for (const g of assigned) {
         if (!g.label.trim()) throw new UserError("Vpišite ime osebe.");
         if (!g.person)
-          access["allowedUsers/" + g.email] = {
-            name: g.label.trim(),
-            relation: "",
-            active: true,
-            children: [child.id],
-            role: "Izvajalec",
-            categories: [],
-            family: false,
-            photos: false,
-          };
+          access["allowedUsers/" + g.email] = guestPerson(
+            g.label.trim(),
+            child.id,
+          );
         else if (!g.member)
           access["allowedUsers/" + g.email] = {
             ...g.person,
@@ -192,166 +188,164 @@ export function CalendarImport({
         Uvozi iz Google koledarja
       </button>
       {open && (
-        <div className="overlay">
-          <article
-            className="import"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Uvoz iz Google koledarja"
-          >
-            <header className="import-head">
-              <h2>Uvoz iz Google koledarja</h2>
-              <button aria-label="Zapri" disabled={busy} onClick={close}>
-                <X />
-              </button>
-            </header>
-            <div className="filters">
-              <input
-                type="date"
-                aria-label="Uvozi od"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-              />
-              <input
-                type="date"
-                aria-label="Uvozi do"
-                value={to}
-                onChange={(e) => setTo(e.target.value)}
-              />
-              <button disabled={busy || !from || !to} onClick={load}>
-                {events ? "Naloži znova" : "Naloži dogodke"}
-              </button>
-            </div>
-            {error && <p role="alert">{error}</p>}
-            {!events ? (
-              <p>
-                Google vas vpraša za bralni dostop do koledarja. V dnevnik se
-                prenesejo samo dogodki, ki jih izberete.
-              </p>
-            ) : (
-              <>
-                <div className="filters">
-                  <Select
-                    empty="Vsi koledarji"
-                    value={calendar}
-                    onChange={setCalendar}
-                    options={[...new Set(events.map((e) => e.calendar))]}
-                  />
-                  <input
-                    aria-label="Poišči dogodek"
-                    placeholder="Poišči dogodek"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                  <button
-                    onClick={() =>
-                      toggle(
-                        shown.filter((e) => !known.has(e.id)).map((e) => e.id),
-                        true,
-                      )
-                    }
-                  >
-                    Izberi prikazane
-                  </button>
-                  <button onClick={() => setPicked(new Set())}>Počisti</button>
-                </div>
-                <ul className="events">
-                  {shown.map((e) => (
-                    <li key={e.id}>
-                      <label>
-                        <input
-                          type="checkbox"
-                          disabled={known.has(e.id)}
-                          checked={picked.has(e.id)}
-                          onChange={(x) => toggle([e.id], x.target.checked)}
-                        />
-                        <span>
-                          <b>{e.title}</b>
-                          <small>
-                            {fmt(e.date)} {e.time} · {e.calendar}
-                            {known.has(e.id) && " · že v dnevniku"}
-                          </small>
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-                  {!shown.length && <li>Ni dogodkov.</li>}
-                </ul>
-                {!!guests.length && (
-                  <fieldset className="guests">
-                    <legend>Povabljeni v izbranih dogodkih</legend>
-                    {guests.map((g) => (
-                      <div key={g.email}>
-                        {g.fits ? (
-                          <label>
-                            <input
-                              type="checkbox"
-                              checked={g.on}
-                              onChange={(x) =>
-                                setAssign({
-                                  ...assign,
-                                  [g.email]: x.target.checked,
-                                })
-                              }
-                            />
-                            <span>
-                              <b>{g.email}</b>
-                              <small>
-                                {!g.person
-                                  ? "Dodaj kot izvajalca in mu dodeli termine"
-                                  : g.member
-                                    ? `Dodeli termine (${g.person.name})`
-                                    : `Dodeli termine in odpri dostop do otroka ${child.name} (${g.person.name})`}
-                              </small>
-                            </span>
-                          </label>
-                        ) : (
-                          <small>
-                            {g.email}:{" "}
-                            {g.person!.active
-                              ? g.person!.role + ", termina ne dobi"
-                              : "dostop je ugasnjen"}
-                          </small>
-                        )}
-                        {g.on && !g.person && (
+        <Modal
+          label="Uvoz iz Google koledarja"
+          title="Uvoz iz Google koledarja"
+          subtitle={"Termini za profil " + child.name}
+          icon={<CalendarDays />}
+          tone="blue"
+          wide
+          locked={busy}
+          close={close}
+        >
+          <div className="filters">
+            <input
+              type="date"
+              aria-label="Uvozi od"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+            <input
+              type="date"
+              aria-label="Uvozi do"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+            <button disabled={busy || !from || !to} onClick={load}>
+              {events ? "Naloži znova" : "Naloži dogodke"}
+            </button>
+          </div>
+          {error && <p role="alert">{error}</p>}
+          {!events ? (
+            <p>
+              Google vas vpraša za bralni dostop do koledarja. V dnevnik se
+              prenesejo samo dogodki, ki jih izberete.
+            </p>
+          ) : (
+            <>
+              <div className="filters">
+                <Select
+                  empty="Vsi koledarji"
+                  value={calendar}
+                  onChange={setCalendar}
+                  options={[...new Set(events.map((e) => e.calendar))]}
+                />
+                <input
+                  aria-label="Poišči dogodek"
+                  placeholder="Poišči dogodek"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                <button
+                  onClick={() =>
+                    toggle(
+                      shown.filter((e) => !known.has(e.id)).map((e) => e.id),
+                      true,
+                    )
+                  }
+                >
+                  Izberi prikazane
+                </button>
+                <button onClick={() => setPicked(new Set())}>Počisti</button>
+              </div>
+              <ul className="events">
+                {shown.map((e) => (
+                  <li key={e.id}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        disabled={known.has(e.id)}
+                        checked={picked.has(e.id)}
+                        onChange={(x) => toggle([e.id], x.target.checked)}
+                      />
+                      <span>
+                        <b>{e.title}</b>
+                        <small>
+                          {fmt(e.date)} {e.time} · {e.calendar}
+                          {known.has(e.id) && " · že v dnevniku"}
+                        </small>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+                {!shown.length && <li>Ni dogodkov.</li>}
+              </ul>
+              {!!guests.length && (
+                <fieldset className="guests">
+                  <legend>Povabljeni v izbranih dogodkih</legend>
+                  {guests.map((g) => (
+                    <div key={g.email}>
+                      {g.fits ? (
+                        <label>
                           <input
-                            aria-label={"Ime za " + g.email}
-                            value={g.label}
+                            type="checkbox"
+                            checked={g.on}
                             onChange={(x) =>
-                              setNames({
-                                ...names,
-                                [g.email]: x.target.value,
+                              setAssign({
+                                ...assign,
+                                [g.email]: x.target.checked,
                               })
                             }
                           />
-                        )}
-                      </div>
-                    ))}
-                    <small>
-                      Nova oseba vidi samo svoje termine. Prijavi se z Googlovim
-                      računom na tem naslovu.
-                    </small>
-                  </fieldset>
-                )}
-                <div className="filters">
-                  <Select
-                    label="Kategorija uvoženih terminov"
-                    value={category || active[0]?.id || ""}
-                    onChange={setCategory}
-                    options={active.map((c) => ({
-                      value: c.id,
-                      label: c.name,
-                    }))}
-                  />
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={hidden}
-                      onChange={(e) => setHidden(e.target.checked)}
-                    />{" "}
-                    Uvozi kot skrite
-                  </label>
-                </div>
+                          <span>
+                            <b>{g.email}</b>
+                            <small>
+                              {!g.person
+                                ? "Dodaj kot izvajalca in mu dodeli termine"
+                                : g.member
+                                  ? `Dodeli termine (${g.person.name})`
+                                  : `Dodeli termine in odpri dostop do otroka ${child.name} (${g.person.name})`}
+                            </small>
+                          </span>
+                        </label>
+                      ) : (
+                        <small>
+                          {g.email}:{" "}
+                          {g.person!.active
+                            ? g.person!.role + ", termina ne dobi"
+                            : "dostop je ugasnjen"}
+                        </small>
+                      )}
+                      {g.on && !g.person && (
+                        <input
+                          aria-label={"Ime za " + g.email}
+                          value={g.label}
+                          onChange={(x) =>
+                            setNames({
+                              ...names,
+                              [g.email]: x.target.value,
+                            })
+                          }
+                        />
+                      )}
+                    </div>
+                  ))}
+                  <small>
+                    Nova oseba vidi samo svoje termine. Prijavi se z Googlovim
+                    računom na tem naslovu.
+                  </small>
+                </fieldset>
+              )}
+              <div className="filters">
+                <Select
+                  label="Kategorija uvoženih terminov"
+                  value={category || active[0]?.id || ""}
+                  onChange={setCategory}
+                  options={active.map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                  }))}
+                />
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={hidden}
+                    onChange={(e) => setHidden(e.target.checked)}
+                  />{" "}
+                  Uvozi kot skrite
+                </label>
+              </div>
+              <div className="sheet-foot">
                 <button
                   className="primary"
                   disabled={busy || !picked.size}
@@ -359,10 +353,10 @@ export function CalendarImport({
                 >
                   Uvozi ({picked.size})
                 </button>
-              </>
-            )}
-          </article>
-        </div>
+              </div>
+            </>
+          )}
+        </Modal>
       )}
       {invites[0] && (
         <Invitation

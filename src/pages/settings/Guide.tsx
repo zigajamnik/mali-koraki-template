@@ -37,7 +37,7 @@ const sections: { title: string; points: string[] }[] = [
   {
     title: "Kako dodeliš termin",
     points: [
-      "Klikni »Termin«, vpiši naslov, datum, uro in kategorijo ter izberi osebo pod »Dodeli osebi«.",
+      "Klikni »Termin«, vpiši naslov, datum, uro in kategorijo ter izberi osebo pod »Dodeli osebi«. Če je še ni, izberi »+ Nova oseba«, vpiši ime in Googlov naslov ter ji pošlji vabilo.",
       "Če naj izvajalec vpiše napredek, termin poveži s ciljem. Cilj mora biti izvajalcu viden (kategorija ali posamezen vpogled).",
       "Oseba termin najde na Pregledu pod »Moji termini« in klikne »Izpolni«. Datuma, kategorije in cilja ne more spremeniti.",
     ],

@@ -24,6 +24,8 @@ import * as api from "./service";
 import { describeError, UserError } from "./errors";
 import {
   blank,
+  guestPerson,
+  NEW_PERSON,
   canSee,
   compress,
   defaults,
@@ -45,8 +47,9 @@ import {
 import { Button } from "./components/ui/button";
 import { Calendar } from "./components/Calendar";
 import { CalendarImport } from "./components/CalendarImport";
+import { Invitation } from "./components/Invitation";
 import { EntryCard, type EntryActions } from "./components/EntryCard";
-import { EntryForm } from "./components/EntryForm";
+import { EntryForm, type NewPerson } from "./components/EntryForm";
 import { MinutesChart } from "./components/MinutesChart";
 import { findNews, News, type Novelty } from "./components/News";
 import { Select } from "./components/Select";
@@ -142,6 +145,7 @@ export function Diary({
   const [personal, setPersonal] = useState<Personal>(),
     [news, setNews] = useState<Novelty[]>([]),
     [focus, setFocus] = useState(""),
+    [invite, setInvite] = useState(""),
     [undo, setUndo] = useState<{ id: string; title: string }>();
   const { mode, theme, idle } = preferences;
   const setMode = (mode: string) => setPreferences({ ...preferences, mode });
@@ -490,7 +494,33 @@ export function Diary({
       },
     });
   }
-  async function submit({ id, previous }: Draft, item: Item, files: File[]) {
+  /** Doda osebo, ki ji dodeljujemo termin, in vrne njen naslov. */
+  async function addPerson(input?: NewPerson) {
+    const address = input?.email.trim().toLowerCase() ?? "",
+      name = input?.name.trim() ?? "";
+    if (!name || !address) throw new UserError("Vpišite ime in naslov osebe.");
+    const known = people[address];
+    if (address == email || (known && !known.active))
+      throw new UserError("Tej osebi termina ni mogoče dodeliti.");
+    if (known && !["Izvajalec", "Urednik"].includes(known.role))
+      throw new UserError(
+        "Ta naslov že pripada osebi z vlogo " + known.role + ".",
+      );
+    if (!known?.children.includes(selected)) {
+      await api.save({
+        ["allowedUsers/" + address]: known
+          ? { ...known, children: [...known.children, selected] }
+          : guestPerson(name, selected),
+      });
+    }
+    return { address, fresh: !known };
+  }
+  async function submit(
+    { id, previous }: Draft,
+    item: Item,
+    files: File[],
+    person?: NewPerson,
+  ) {
     const path = base + "/" + id,
       images: api.Changes = {};
     const { updated: _, ...data } = item;
@@ -537,6 +567,12 @@ export function Diary({
               (admin && audienceChanged ? next.audience : v.audience) ??
               "Družina",
           };
+    let invited = "";
+    if (next.assignee == NEW_PERSON) {
+      const added = await addPerson(person);
+      next.assignee = added.address;
+      if (added.fresh) invited = added.address;
+    }
     await api.saveItem(
       path,
       next,
@@ -545,6 +581,7 @@ export function Diary({
       labels,
       goals.map(([k]) => k),
     );
+    if (invited) setInvite(invited);
   }
   const goalIds = () => goals.map(([k]) => k);
   function remove(id: string, item: Item) {
@@ -1104,6 +1141,7 @@ export function Diary({
             }}
           />
         )}
+        {invite && <Invitation address={invite} close={() => setInvite("")} />}
         {undo && (
           <div className="toast" role="status">
             »{undo.title}« je v košu.
@@ -1185,9 +1223,9 @@ export function Diary({
               setDraft(undefined);
               if (personal?.draft?.id == draft.id) keep({ draft: null });
             }}
-            submit={(item, files) =>
+            submit={(item, files, person) =>
               act(async () => {
-                await submit(draft, item, files);
+                await submit(draft, item, files, person);
                 if (personal?.draft) await keep({ draft: null });
               })
             }

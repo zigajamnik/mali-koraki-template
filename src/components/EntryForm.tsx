@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import {
+  CalendarDays,
+  MessageCircle,
+  NotebookPen,
+  Target,
+  X,
+} from "lucide-react";
 import * as api from "../service";
 import {
   clampProgress,
@@ -8,6 +14,7 @@ import {
   iso,
   kindNames,
   moods,
+  NEW_PERSON,
   type Audience,
   type Item,
   type Options,
@@ -15,8 +22,12 @@ import {
 } from "../model";
 import { GoalProgress } from "./GoalProgress";
 import { MilestoneFields } from "./MilestoneFields";
+import { Modal } from "./Modal";
+import { PhotoPicker } from "./PhotoPicker";
 import { Select } from "./Select";
 import { audienceChoices } from "./Visibility";
+
+export type NewPerson = { name: string; email: string };
 
 export function EntryForm({
   initial,
@@ -61,10 +72,11 @@ export function EntryForm({
   /** Sproti shrani besedilo kot osnutek. Fotografij osnutek ne vsebuje. */
   autosave: (draft: Item) => void;
   close: () => void;
-  submit: (draft: Item, files: File[]) => void;
+  submit: (draft: Item, files: File[], person?: NewPerson) => void;
 }) {
   const [draft, setDraft] = useState(initial),
-    [files, setFiles] = useState<File[]>([]);
+    [files, setFiles] = useState<File[]>([]),
+    [person, setPerson] = useState<NewPerson>({ name: "", email: "" });
   const goal = goals.find(([id]) => id == draft.parent);
   const dirty =
     resumed ||
@@ -114,6 +126,27 @@ export function EntryForm({
       gain: undefined,
     });
   }
+  const faces = ["–", "😄", "🙂", "😐", "😕", "😣"];
+  const look = {
+    Zapis: { tone: "green", Icon: NotebookPen, fresh: "Nov zapis" },
+    Načrt: { tone: "blue", Icon: CalendarDays, fresh: "Nov termin" },
+    Cilj: { tone: "amber", Icon: Target, fresh: "Nov cilj" },
+    Komentar: { tone: "violet", Icon: MessageCircle, fresh: "Nov komentar" },
+  } as const;
+  const { tone, Icon, fresh } = look[draft.kind];
+  const heading =
+    filling && previous?.kind == "Načrt"
+      ? "Izpolni termin"
+      : previous
+        ? "Uredi " +
+          (draft.kind == "Načrt"
+            ? "termin"
+            : kindNames[draft.kind]
+          ).toLowerCase()
+        : fresh;
+  const requestClose = () => {
+    if (!dirty || confirm("Zavržem neshranjene spremembe?")) close();
+  };
   function field(key: keyof Item, label: string, type = "text") {
     return (
       <label key={key}>
@@ -149,133 +182,160 @@ export function EntryForm({
     );
   }
   return (
-    <div className="overlay">
-      <article
-        role="dialog"
-        aria-modal="true"
-        aria-label={kindNames[draft.kind]}
+    <Modal
+      label={kindNames[draft.kind]}
+      title={heading}
+      subtitle={filling ? fmt(draft.date) + " " + draft.time : undefined}
+      icon={<Icon />}
+      tone={tone}
+      close={requestClose}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit(draft, files, person);
+        }}
       >
-        <h2>
-          {kindNames[draft.kind]}
-          <button
-            aria-label="Zapri"
-            onClick={() => {
-              if (!dirty || confirm("Zavržem neshranjene spremembe?")) close();
-            }}
-          >
-            <X />
-          </button>
-        </h2>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit(draft, files);
-          }}
-        >
-          {isEntry && !filling && !previous && templates.length > 0 && (
-            <div className="chips" aria-label="Predloge">
-              {templates.map((t) => (
-                <span className="template" key={t.id}>
-                  <button type="button" onClick={() => applyTemplate(t)}>
-                    {t.name}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={"Odstrani predlogo " + t.name}
-                    onClick={() =>
-                      setTemplates(templates.filter((v) => v.id != t.id))
-                    }
-                  >
-                    <X />
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-          {draft.kind == "Komentar"
-            ? area("title", "Komentar")
-            : field("title", isGoal ? "Kaj želimo doseči" : "Naslov")}
-          {draft.kind == "Načrt" && !filling && (
-            <>
-              {field("date", "Datum", "date")}
-              {field("time", "Ura", "time")}
-            </>
-          )}
-          {isEntry && admin && assignees.length > 0 && (
+        {isEntry && !filling && !previous && templates.length > 0 && (
+          <div className="chips" aria-label="Predloge">
+            <small>Predloge</small>
+            {templates.map((t) => (
+              <span className="template" key={t.id}>
+                <button type="button" onClick={() => applyTemplate(t)}>
+                  {t.name}
+                </button>
+                <button
+                  type="button"
+                  aria-label={"Odstrani predlogo " + t.name}
+                  onClick={() =>
+                    setTemplates(templates.filter((v) => v.id != t.id))
+                  }
+                >
+                  <X />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        {draft.kind == "Komentar"
+          ? area("title", "Komentar")
+          : field("title", isGoal ? "Kaj želimo doseči" : "Naslov")}
+        {draft.kind == "Načrt" && !filling && (
+          <div className="pair">
+            {field("date", "Datum", "date")}
+            {field("time", "Ura", "time")}
+          </div>
+        )}
+        {isEntry && admin && (draft.kind == "Načrt" || draft.assignee) && (
+          <label>
+            Dodeli osebi
+            <Select
+              label="Dodeli osebi"
+              empty="Nikomur"
+              value={draft.assignee ?? ""}
+              onChange={(assignee) => change({ assignee })}
+              options={[
+                ...assignees,
+                { value: NEW_PERSON, label: "+ Nova oseba …" },
+              ]}
+            />
+            {draft.assignee && draft.kind == "Načrt" && (
+              <small>Oseba bo termin videla na Pregledu in ga izpolnila.</small>
+            )}
+          </label>
+        )}
+        {isEntry && admin && draft.assignee == NEW_PERSON && (
+          <section className="who">
             <label>
-              Dodeli osebi
-              <Select
-                label="Dodeli osebi"
-                empty="Nikomur"
-                value={draft.assignee ?? ""}
-                onChange={(assignee) => change({ assignee })}
-                options={assignees}
+              Ime nove osebe
+              <input
+                required
+                value={person.name}
+                onChange={(e) => setPerson({ ...person, name: e.target.value })}
               />
-              {draft.assignee && draft.kind == "Načrt" && (
-                <small>
-                  Oseba bo termin videla na Pregledu in ga izpolnila.
-                </small>
-              )}
             </label>
-          )}
-          {draft.kind != "Komentar" && (
-            <>
-              {filling ? (
-                <p>
-                  Termin · {fmt(draft.date)} {draft.time} ·{" "}
-                  {options.categories.find((c) => c.id == draft.category)
-                    ?.name ?? draft.category}
-                </p>
-              ) : (
-                <Select
-                  empty="Kategorija"
-                  value={draft.category}
-                  onChange={(category) => change({ category })}
-                  options={options.categories
-                    .filter((c) => c.active || c.id == draft.category)
-                    .map((c) => ({ value: c.id, label: c.name }))
-                    .concat(
-                      draft.category &&
-                        !options.categories.some((c) => c.id == draft.category)
-                        ? [{ value: draft.category, label: draft.category }]
-                        : [],
-                    )}
-                />
-              )}
-              {area("details", "Opis", isGoal ? 2 : 4)}
-            </>
-          )}
-          {isGoal && (
-            <>
-              <small>
-                Napredek ({draft.progress} %) se spreminja samo z zapisi, ki jih
-                povežeš s ciljem.
-              </small>
-              <MilestoneFields
-                milestones={draft.milestones ?? {}}
-                onChange={(milestones) => change({ milestones })}
+            <label>
+              Googlov e-naslov
+              <input
+                required
+                type="email"
+                value={person.email}
+                onChange={(e) =>
+                  setPerson({ ...person, email: e.target.value })
+                }
               />
-              <details open={advanced}>
-                <summary>Rok in stanje · {draft.status}</summary>
-                {field("end", "Rok", "date")}
-                <Select
-                  label="Stanje"
-                  value={draft.status}
-                  onChange={(status) => change({ status })}
-                  options={[
-                    "Načrtovan",
-                    "V izvajanju",
-                    "Začasno ustavljen",
-                    "Dosežen",
-                    "Arhiviran",
-                  ]}
-                />
-              </details>
-            </>
-          )}
-          {isEntry && (
-            <>
-              {!filling && (
+            </label>
+            <small>
+              Ob shranjevanju dobi vlogo Izvajalec in vidi samo svoje termine.
+              Nato pripraviš vabilo.
+            </small>
+          </section>
+        )}
+        {draft.kind != "Komentar" && (
+          <>
+            {filling ? (
+              <p className="hint">
+                Termin ·{" "}
+                {options.categories.find((c) => c.id == draft.category)?.name ??
+                  draft.category}
+              </p>
+            ) : (
+              <fieldset>
+                <legend>Kategorija</legend>
+                <div className="picks">
+                  {options.categories
+                    .filter((c) => c.active || c.id == draft.category)
+                    .map((c) => (
+                      <label key={c.id} className="pick">
+                        <input
+                          type="radio"
+                          name="category"
+                          checked={draft.category == c.id}
+                          onChange={() => change({ category: c.id })}
+                        />
+                        <i style={{ color: c.color }}>{c.icon}</i>
+                        {c.name}
+                      </label>
+                    ))}
+                </div>
+              </fieldset>
+            )}
+            {area("details", "Opis", isGoal ? 2 : 4)}
+          </>
+        )}
+        {isGoal && (
+          <>
+            <small>
+              Napredek ({draft.progress} %) se spreminja samo z zapisi, ki jih
+              povežeš s ciljem.
+            </small>
+            <MilestoneFields
+              milestones={draft.milestones ?? {}}
+              onChange={(milestones) => change({ milestones })}
+            />
+            <details open={advanced}>
+              <summary>Rok in stanje · {draft.status}</summary>
+              {field("end", "Rok", "date")}
+              <Select
+                label="Stanje"
+                value={draft.status}
+                onChange={(status) => change({ status })}
+                options={[
+                  "Načrtovan",
+                  "V izvajanju",
+                  "Začasno ustavljen",
+                  "Dosežen",
+                  "Arhiviran",
+                ]}
+              />
+            </details>
+          </>
+        )}
+        {isEntry && (
+          <>
+            {!filling && (
+              <label>
+                Cilj
                 <Select
                   label="Cilj"
                   empty="Brez cilja"
@@ -286,137 +346,145 @@ export function EntryForm({
                     label: x.title,
                   }))}
                 />
-              )}
-              {goal && draft.kind == "Zapis" && (
-                <GoalProgress
-                  goal={goal[1]}
-                  base={clampProgress(
-                    goal[1].progress - gainFor(goal[0], previous),
-                  )}
-                  gain={draft.gain ?? 0}
-                  onChange={(gain) => change({ gain })}
-                />
-              )}
-              {draft.kind == "Zapis" && (
-                <>
-                  {draft.photos.map((p) => (
-                    <button
-                      type="button"
-                      key={p.id}
-                      onClick={() =>
-                        change({
-                          photos: draft.photos.filter((v) => v.id != p.id),
-                        })
-                      }
-                    >
-                      Odstrani sliko ({p.size} B)
-                    </button>
-                  ))}
-                  {options.max > 0 && (
-                    <label>
-                      Fotografije (skupaj do 5)
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        multiple
-                        onChange={(e) =>
-                          setFiles(Array.from(e.target.files || []))
-                        }
-                      />
-                    </label>
-                  )}
-                </>
-              )}
-              <details open={advanced}>
-                <summary>
-                  Več podatkov
-                  {draft.kind == "Zapis" &&
-                    " · " + (draft.date == iso() ? "danes" : fmt(draft.date))}
-                  {draft.minutes > 0 && " · " + draft.minutes + " min"}
-                </summary>
-                {draft.kind == "Zapis" &&
-                  !filling &&
-                  field("date", "Datum", "date")}
-                {draft.kind == "Zapis" && field("time", "Čas", "time")}
-                {field("minutes", "Minute", "number")}
-                <label>
-                  Počutje
-                  <Select
-                    value={draft.mood}
-                    onChange={(mood) => change({ mood })}
-                    options={moods}
-                  />
-                </label>
-                {area("notes", "Opažanja")}
-                {area("response", "Odziv otroka")}
-                {area("good", "Kaj je šlo dobro")}
-                {area("hard", "Izzivi")}
-                {area("next", "Predlog za naslednjič")}
-              </details>
-              {!filling && !previous && draft.title.trim() && (
-                <button type="button" onClick={saveTemplate}>
-                  Shrani kot predlogo
-                </button>
-              )}
-            </>
-          )}
-          {admin && (
-            <>
-              {draft.kind != "Komentar" && guests.length > 0 && (
-                <fieldset>
-                  <legend>Dodaten vpogled v ta zapis</legend>
+              </label>
+            )}
+            {goal && draft.kind == "Zapis" && (
+              <GoalProgress
+                goal={goal[1]}
+                base={clampProgress(
+                  goal[1].progress - gainFor(goal[0], previous),
+                )}
+                gain={draft.gain ?? 0}
+                onChange={(gain) => change({ gain })}
+              />
+            )}
+            {draft.kind == "Zapis" && (
+              <>
+                {draft.photos.length > 0 && (
                   <div className="chips">
-                    {guests.map((g) => (
-                      <label className="chip" key={g.value}>
-                        <input
-                          type="checkbox"
-                          checked={!!draft.viewers?.includes(g.value)}
-                          onChange={(e) => {
-                            const rest = (draft.viewers ?? []).filter(
-                              (v) => v != g.value,
-                            );
-                            change({
-                              viewers: e.target.checked
-                                ? [...rest, g.value]
-                                : rest,
-                            });
-                          }}
-                        />
-                        {g.label}
-                      </label>
+                    {draft.photos.map((p, i) => (
+                      <button
+                        type="button"
+                        className="photo-chip"
+                        key={p.id}
+                        aria-label={"Odstrani sliko " + (i + 1)}
+                        onClick={() =>
+                          change({
+                            photos: draft.photos.filter((v) => v.id != p.id),
+                          })
+                        }
+                      >
+                        Fotografija {i + 1} · {Math.ceil(p.size / 1000)} kB
+                        <X />
+                      </button>
                     ))}
                   </div>
-                </fieldset>
-              )}
-              {draft.kind != "Komentar" && (
-                <label>
-                  Vidnost
-                  <Select
-                    value={draft.audience ?? "Družina"}
-                    onChange={(audience) =>
-                      change({ audience: audience as Audience })
-                    }
-                    options={audienceChoices}
-                  />
-                </label>
-              )}
-              <small>Vidijo: {viewers(draft).join(", ")}</small>
-              {initial.history.length > 0 &&
-                initial.audience != "Vsi" &&
-                draft.audience == "Vsi" && (
-                  <small>Vidna bo tudi zgodovina tega zapisa.</small>
                 )}
-            </>
-          )}
+                {options.max > 0 && (
+                  <PhotoPicker files={files} onChange={setFiles} />
+                )}
+              </>
+            )}
+            <details open={advanced}>
+              <summary>
+                Več podatkov
+                {draft.kind == "Zapis" &&
+                  " · " + (draft.date == iso() ? "danes" : fmt(draft.date))}
+                {draft.minutes > 0 && " · " + draft.minutes + " min"}
+              </summary>
+              {draft.kind == "Zapis" &&
+                !filling &&
+                field("date", "Datum", "date")}
+              {draft.kind == "Zapis" && field("time", "Čas", "time")}
+              {field("minutes", "Minute", "number")}
+              <fieldset>
+                <legend>Počutje</legend>
+                <div className="picks">
+                  {moods.map((mood, i) => (
+                    <label key={mood} className="pick">
+                      <input
+                        type="radio"
+                        name="mood"
+                        checked={draft.mood == mood}
+                        onChange={() => change({ mood })}
+                      />
+                      <i>{faces[i]}</i>
+                      {mood}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              {area("notes", "Opažanja")}
+              {area("response", "Odziv otroka")}
+              {area("good", "Kaj je šlo dobro")}
+              {area("hard", "Izzivi")}
+              {area("next", "Predlog za naslednjič")}
+            </details>
+          </>
+        )}
+        {admin && (
+          <section className="who">
+            {draft.kind != "Komentar" && guests.length > 0 && (
+              <fieldset>
+                <legend>Dodaten vpogled v ta zapis</legend>
+                <div className="chips">
+                  {guests.map((g) => (
+                    <label className="chip" key={g.value}>
+                      <input
+                        type="checkbox"
+                        checked={!!draft.viewers?.includes(g.value)}
+                        onChange={(e) => {
+                          const rest = (draft.viewers ?? []).filter(
+                            (v) => v != g.value,
+                          );
+                          change({
+                            viewers: e.target.checked
+                              ? [...rest, g.value]
+                              : rest,
+                          });
+                        }}
+                      />
+                      {g.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {draft.kind != "Komentar" && (
+              <label>
+                Vidnost
+                <Select
+                  value={draft.audience ?? "Družina"}
+                  onChange={(audience) =>
+                    change({ audience: audience as Audience })
+                  }
+                  options={audienceChoices}
+                />
+              </label>
+            )}
+            <small>Vidijo: {viewers(draft).join(", ")}</small>
+            {initial.history.length > 0 &&
+              initial.audience != "Vsi" &&
+              draft.audience == "Vsi" && (
+                <small>Vidna bo tudi zgodovina tega zapisa.</small>
+              )}
+          </section>
+        )}
+        <div className="sheet-foot">
           <p role="alert">{message}</p>
+          {isEntry && !filling && !previous && draft.title.trim() && (
+            <button type="button" onClick={saveTemplate}>
+              Shrani kot predlogo
+            </button>
+          )}
           <button
             className="primary"
             disabled={busy || (!draft.category && draft.kind != "Komentar")}
           >
             Shrani
           </button>
-        </form>
-      </article>
-    </div>
+        </div>
+      </form>
+    </Modal>
   );
 }

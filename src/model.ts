@@ -13,6 +13,19 @@ export type Person = {
   /** Vidi tuje fotografije zapisov. Brez polja velja da. */
   photos?: boolean;
 };
+/** Vrednost polja »Dodeli osebi«, dokler nova oseba še ni shranjena. */
+export const NEW_PERSON = "+";
+/** Nova oseba z najmanjšim dostopom: vidi samo svoje termine. */
+export const guestPerson = (name: string, child: string): Person => ({
+  name,
+  relation: "",
+  active: true,
+  children: [child],
+  role: "Izvajalec",
+  categories: [],
+  family: false,
+  photos: false,
+});
 export type Audience = "Vsi" | "Družina";
 export const audienceNames: Record<Audience, string> = {
   Vsi: "Po nastavitvah oseb",

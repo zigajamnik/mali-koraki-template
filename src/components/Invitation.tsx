@@ -1,4 +1,6 @@
-import { X } from "lucide-react";
+import { useState } from "react";
+import { Copy, Mail } from "lucide-react";
+import { Modal } from "./Modal";
 
 export function Invitation({
   address,
@@ -7,6 +9,7 @@ export function Invitation({
   address: string;
   close: () => void;
 }) {
+  const [copied, setCopied] = useState(false);
   const subject = "Vabilo v Mali koraki";
   const body = [
     "Pozdravljeni,",
@@ -28,30 +31,34 @@ export function Invitation({
     "&body=" +
     encodeURIComponent(body);
   return (
-    <div className="overlay">
-      <article role="dialog" aria-modal="true" aria-label="Vabilo">
-        <h2>
-          Vabilo
-          <button aria-label="Zapri" onClick={close}>
-            <X />
-          </button>
-        </h2>
-        <p>Za · {address}</p>
-        <p>
-          <b>{subject}</b>
-        </p>
+    <Modal
+      label="Vabilo"
+      title="Vabilo"
+      subtitle={address}
+      icon={<Mail />}
+      close={close}
+    >
+      <div className="letter">
+        <b>{subject}</b>
         <p className="whitespace-pre-line">{body}</p>
-        <a
-          className="inline-block rounded-xl bg-[#245742] px-4 py-3 text-white"
-          href={link}
-        >
+      </div>
+      <p className="hint">
+        Pošiljanje potrdi v e-poštnem programu. Če se ne odpre, besedilo
+        kopiraj.
+      </p>
+      <div className="sheet-foot">
+        <a className="cta" href={link}>
           Odpri v e-pošti
         </a>
-        <p>
-          Pošiljanje potrdi v e-poštnem programu. Če se ne odpre, lahko besedilo
-          zgoraj kopiraš.
-        </p>
-      </article>
-    </div>
+        <button
+          onClick={() =>
+            navigator.clipboard.writeText(body).then(() => setCopied(true))
+          }
+        >
+          <Copy />
+          {copied ? "Kopirano" : "Kopiraj besedilo"}
+        </button>
+      </div>
+    </Modal>
   );
 }

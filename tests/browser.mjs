@@ -221,6 +221,15 @@ try {
   await p.getByLabel("Dodeli osebi").selectOption("luka@example.test");
   await p.locator(".overlay").getByText("Shrani", { exact: true }).click();
   await p.locator(".overlay").waitFor({ state: "hidden" });
+  // Novo odgovorno osebo dodamo kar iz obrazca termina.
+  await click("Termin");
+  await p.getByLabel("Naslov", { exact: true }).fill("Fizioterapija");
+  await p.getByLabel("Dodeli osebi").selectOption("+");
+  await p.getByLabel("Ime nove osebe").fill("Fizio");
+  await p.getByLabel("Googlov e-naslov").fill("fizio@example.test");
+  await p.locator(".overlay").getByText("Shrani", { exact: true }).click();
+  await p.getByRole("dialog", { name: "Vabilo" }).waitFor();
+  await p.getByRole("button", { name: "Zapri" }).click();
   // Koledar pokaže termin z uro na dnevu in ga na klik odpre.
   await click("Koledar");
   await p.locator(".calendar .event.planned").first().click();
