@@ -771,6 +771,7 @@ export function Diary({
             <LogOut />
             Odjava
           </button>
+          <small className="version">Različica {__APP_VERSION__}</small>
         </footer>
       </aside>
       <main>

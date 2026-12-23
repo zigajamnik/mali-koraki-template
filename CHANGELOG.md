@@ -1,5 +1,9 @@
 # Spremembe
 
+## 0.6.1
+
+- Različica aplikacije je izpisana v stranskem meniju in na prijavni strani.
+
 ## 0.6.0
 
 - Prenovljena okna: barvna glava, vedno viden gumb Shrani, na telefonu od spodaj.

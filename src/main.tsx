@@ -100,6 +100,7 @@ function App() {
         )}
         <p role="alert">{message}</p>
         {session && <button onClick={api.logout}>Odjava</button>}
+        <small>Različica {__APP_VERSION__}</small>
       </article>
     </center>
   );
