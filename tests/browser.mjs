@@ -93,7 +93,7 @@ try {
   await tab("Kategorije");
   await p.locator('input[aria-label="Ime"][value="Branje"]').fill("Knjige");
   await click("Shrani nastavitve");
-  await p.getByText("Končano").waitFor();
+  await p.getByText("Nastavitve so shranjene").waitFor();
   await click("Dnevnik");
   await p.getByText("Knjige · ").first().waitFor();
   for (const n of ["Koledar", "Galerija", "Cilji", "Statistika"])
@@ -172,6 +172,15 @@ try {
     .locator("form")
     .filter({ has: p.locator('input[value="guest+1@example.test"]') });
   await p.locator("summary", { hasText: "Guest" }).click();
+  // Po shranjevanju obrazec pokaže novo stanje in potrditev.
+  await guest.locator("input[name=relation]").fill("Logoped");
+  await guest.getByText("Shrani", { exact: true }).click();
+  await p.getByText("Shranjeno: Guest").waitFor();
+  await p.waitForTimeout(500);
+  assert.equal(
+    await guest.locator("input[name=relation]").inputValue(),
+    "Logoped",
+  );
   const removeGuest = guest.getByText("Odstrani uporabnika");
   p.once("dialog", (d) => d.dismiss());
   await removeGuest.click();

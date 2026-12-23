@@ -19,25 +19,30 @@ export function ChildSettings({
 }: SettingsProps) {
   function save(id: string, form: HTMLFormElement) {
     const data = new FormData(form);
-    act(async () => {
-      const file = data.get("avatar");
-      const profile: Profile = {
-        name: String(data.get("name")).trim(),
-        year: String(data.get("year")),
-        description: String(data.get("description")),
-      };
-      if (!profile.name) throw new UserError("Vpišite vzdevek otroka.");
-      if (file instanceof File && file.size) {
-        const photo = await compress(
-          file,
-          Math.min(options.max, 32000),
-          me.name,
-        );
-        profile.avatar = Bytes.fromUint8Array(photo.data);
-      } else if (profiles[id]?.avatar && !data.has("removeAvatar"))
-        profile.avatar = profiles[id].avatar;
-      await api.save({ ["children/" + (id || crypto.randomUUID())]: profile });
-    });
+    act(
+      async () => {
+        const file = data.get("avatar");
+        const profile: Profile = {
+          name: String(data.get("name")).trim(),
+          year: String(data.get("year")),
+          description: String(data.get("description")),
+        };
+        if (!profile.name) throw new UserError("Vpišite vzdevek otroka.");
+        if (file instanceof File && file.size) {
+          const photo = await compress(
+            file,
+            Math.min(options.max, 32000),
+            me.name,
+          );
+          profile.avatar = Bytes.fromUint8Array(photo.data);
+        } else if (profiles[id]?.avatar && !data.has("removeAvatar"))
+          profile.avatar = profiles[id].avatar;
+        await api.save({
+          ["children/" + (id || crypto.randomUUID())]: profile,
+        });
+      },
+      "Shranjeno: " + String(data.get("name")).trim(),
+    );
   }
   function remove(id: string) {
     const name = profiles[id].name;

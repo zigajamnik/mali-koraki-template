@@ -107,6 +107,8 @@ export function Diary({
     [menu, setMenu] = useState(false),
     [message, setMessage] = useState(""),
     [revision, setRevision] = useState(0),
+    // Različica podatkov, ki so že prebrani. Obrazci v nastavitvah se osvežijo šele z njo.
+    [loaded, setLoaded] = useState(0),
     [busy, setBusy] = useState(false),
     [idleWarning, setIdleWarning] = useState(false);
   const [profiles, setProfiles] = useState<List<Profile>>({}),
@@ -179,6 +181,12 @@ export function Diary({
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
   }, []);
+  // Potrditev se umakne sama, napake ostanejo, dokler jih ne zapreš.
+  useEffect(() => {
+    if (!/^(Končano|Shranjen|Prikaz je|Nastavitve so)/.test(message)) return;
+    const timer = setTimeout(() => setMessage(""), 6000);
+    return () => clearTimeout(timer);
+  }, [message]);
   useEffect(() => {
     document.documentElement.dataset.theme =
       theme == "Sistem"
@@ -260,6 +268,7 @@ export function Diary({
         );
         setOptions(withCategoryIds(settings || defaults));
         setPeople(users);
+        setLoaded(revision);
         if (!Object.keys(children).length) go("nastavitve");
       })
       .catch((reason) => setMessage(describeError(reason)));
@@ -427,13 +436,13 @@ export function Diary({
       },
     });
   }
-  async function act(task: () => Promise<unknown>) {
+  async function act(task: () => Promise<unknown>, done = "Končano") {
     if (busy) return;
     setBusy(true);
     setMessage("Obdelujem …");
     try {
       await task();
-      setMessage("Končano");
+      setMessage(done);
       setRevision((n) => n + 1);
       setDraft(undefined);
     } catch (reason) {
@@ -767,14 +776,15 @@ export function Diary({
           </select>
           {api.demo && <small>DEMO</small>}
           {write && child && (
-            <button
+            <Button
+              className="appointment"
               onClick={() =>
                 edit(blank("Načrt", page == "koledar" ? date : today))
               }
             >
               <CalendarDays />
               Termin
-            </button>
+            </Button>
           )}
           {write && child && (
             <Button
@@ -787,7 +797,9 @@ export function Diary({
             </Button>
           )}
         </header>
-        <p role="status">{message}</p>
+        <p role="status" className="status" onClick={() => setMessage("")}>
+          {message}
+        </p>
         {personal?.draft && !draft && (
           <article className="banner">
             <span>
@@ -1114,7 +1126,8 @@ export function Diary({
         )}
         {page == "nastavitve" && (
           <SettingsPage
-            {...{ me, email, uid, busy, revision, selected, profiles, people }}
+            {...{ me, email, uid, busy, selected, profiles, people }}
+            revision={loaded}
             {...{ setPeople, options, setOptions, preferences, setPreferences }}
             {...{ act, setMessage }}
             onProfileDeleted={() => {

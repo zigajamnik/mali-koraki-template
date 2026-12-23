@@ -27,7 +27,10 @@ export function CategorySettings({
       setMessage("Vsaka kategorija potrebuje svoje ime.");
       return;
     }
-    act(() => api.save({ "settings/main": { categories, max: options.max } }));
+    act(
+      () => api.save({ "settings/main": { categories, max: options.max } }),
+      "Nastavitve so shranjene",
+    );
   }
   return (
     <form

@@ -31,7 +31,7 @@ export type SettingsProps = {
   setOptions: (options: Options) => void;
   preferences: api.Preferences;
   setPreferences: (preferences: api.Preferences) => void;
-  act: (task: () => Promise<unknown>) => Promise<void>;
+  act: (task: () => Promise<unknown>, done?: string) => Promise<void>;
   setMessage: (message: string) => void;
   onProfileDeleted: () => void;
 };

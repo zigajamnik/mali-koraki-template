@@ -55,7 +55,10 @@ export function DisplaySettings({
           className="fields"
           onSubmit={(e) => {
             e.preventDefault();
-            act(() => api.save({ ["preferences/" + uid]: preferences }));
+            act(
+              () => api.save({ ["preferences/" + uid]: preferences }),
+              "Prikaz je shranjen",
+            );
           }}
         >
           <label>

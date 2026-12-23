@@ -61,22 +61,25 @@ export function PeopleSettings({
       return;
     }
     setInvite("");
-    act(async () => {
-      if (!everything) await api.alignComments();
-      await api.save({
-        ["allowedUsers/" + address]: {
-          name: data.get("name"),
-          relation: data.get("relation"),
-          active: data.has("active"),
-          children: data.getAll("kid"),
-          role,
-          ...(!everything && { categories }),
-          family: data.has("family"),
-          photos: data.has("photos"),
-        },
-      });
-      if (!id && data.has("active")) setInvite(address);
-    });
+    act(
+      async () => {
+        if (!everything) await api.alignComments();
+        await api.save({
+          ["allowedUsers/" + address]: {
+            name: data.get("name"),
+            relation: data.get("relation"),
+            active: data.has("active"),
+            children: data.getAll("kid"),
+            role,
+            ...(!everything && { categories }),
+            family: data.has("family"),
+            photos: data.has("photos"),
+          },
+        });
+        if (!id && data.has("active")) setInvite(address);
+      },
+      "Shranjeno: " + data.get("name"),
+    );
   }
   function remove(id: string) {
     if (

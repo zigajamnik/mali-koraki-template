@@ -1,5 +1,11 @@
 # Spremembe
 
+## 0.5.1
+
+- Popravek: po shranjevanju osebe ali profila je obrazec lahko pokazal stare podatke.
+- Sporočilo o shranjevanju in napakah je vedno vidno na vrhu zaslona.
+- Gumb Termin je ob gumbu Nov zapis, v modri barvi.
+
 ## 0.5.0
 
 Pravila in indekse Firestore posodobite pred aplikacijo.
