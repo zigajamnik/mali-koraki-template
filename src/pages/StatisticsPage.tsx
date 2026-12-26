@@ -1,6 +1,14 @@
 import { useState, type ReactNode } from "react";
 import * as api from "../service";
-import { fmt, iso, total, type Category, type Item } from "../model";
+import {
+  byCategory,
+  categoriesOf,
+  fmt,
+  iso,
+  total,
+  type Category,
+  type Item,
+} from "../model";
 import { MinutesChart } from "../components/MinutesChart";
 import { Report } from "../components/Report";
 
@@ -41,7 +49,7 @@ export function StatisticsPage({
   goals: ReactNode;
   goalRows: Row[];
   categories: Category[];
-  categoryName: (item: Item) => string;
+  categoryName: (id: string) => string;
   act: (task: () => Promise<unknown>) => Promise<void>;
   setMessage: (message: string) => void;
 }) {
@@ -51,23 +59,28 @@ export function StatisticsPage({
   );
   const [intro, setIntro] = useState(""),
     [excluded, setExcluded] = useState<string[]>([]);
-  const included = reportRows.filter(([, x]) => !excluded.includes(x.category));
+  const wanted = (x: Item) =>
+    categoriesOf(x).some((id) => !excluded.includes(id));
+  const names = (x: Item) => categoriesOf(x).map(categoryName).join(", ");
+  const included = reportRows.filter(([, x]) => wanted(x));
   const offered = categories.filter((c) =>
-    [...reportRows, ...goalRows].some(([, x]) => x.category == c.id),
+    [...reportRows, ...goalRows].some(([, x]) =>
+      categoriesOf(x).includes(c.id),
+    ),
   );
   const done = reportRows.map(([, x]) => x);
   function group(key: "category" | "author" | "mood" | "date") {
+    if (key == "category")
+      return byCategory(done).map(({ id, ...v }) => ({
+        label: categoryName(id),
+        ...v,
+      }));
     return Array.from(new Set(done.map((x) => x[key])))
       .sort()
       .map((value) => {
         const items = done.filter((x) => x[key] == value);
         return {
-          label:
-            key == "date"
-              ? fmt(value)
-              : key == "category"
-                ? categoryName(items[0])
-                : value,
+          label: key == "date" ? fmt(value) : value,
           minutes: total(items),
           count: items.length,
         };
@@ -221,7 +234,7 @@ export function StatisticsPage({
                       ...done.map((x) => [
                         x.date,
                         x.title,
-                        categoryName(x),
+                        names(x),
                         x.minutes,
                         x.author,
                         x.mood,
@@ -263,7 +276,7 @@ export function StatisticsPage({
             {...{ child, from, to, intro, categories, categoryName }}
             {...{ pictures, path }}
             rows={included}
-            goals={goalRows.filter(([, x]) => !excluded.includes(x.category))}
+            goals={goalRows.filter(([, x]) => wanted(x))}
           />
         </article>
       )}

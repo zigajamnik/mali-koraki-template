@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { Plus, Target } from "lucide-react";
-import { fmt, iso, milestonesOf, type Item, type Milestone } from "../model";
+import {
+  categoriesOf,
+  fmt,
+  iso,
+  milestonesOf,
+  type Item,
+  type Milestone,
+} from "../model";
 import type { EntryActions } from "../components/EntryCard";
 import { GoalHistory } from "../components/GoalHistory";
 import { Reactions } from "../components/Reactions";
@@ -40,7 +47,8 @@ function GoalCard({
         <div>
           <h2>{goal.title}</h2>
           <small>
-            {category?.name ?? goal.category} · {goal.status}
+            {categoriesOf(goal).map(actions.categoryName).join(" + ")} ·{" "}
+            {goal.status}
             {goal.audience == "Družina" && " · 🔒 Skrito"}
           </small>
         </div>

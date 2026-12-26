@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Upload } from "lucide-react";
 import * as api from "../../service";
 import { Storage } from "../../components/Storage";
+import { OldTerms } from "./OldTerms";
 import { RestoreModal } from "../../components/RestoreModal";
 import type { SettingsProps } from "../SettingsPage";
 
@@ -84,6 +85,7 @@ export function BackupSettings({ busy, act, me, uid }: SettingsProps) {
           />
         )}
       </article>
+      <OldTerms {...{ busy, act }} />
     </>
   );
 }

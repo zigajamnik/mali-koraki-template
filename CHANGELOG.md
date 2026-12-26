@@ -1,5 +1,15 @@
 # Spremembe
 
+## 1.0.0
+
+Pred aplikacijo posodobite pravila in indekse Firestore.
+
+- Termini, predlogi terminov, dodeljevanje in uvoz iz Google koledarja so odstranjeni. Stare termine lahko administrator trajno izbriše v Nastavitve → Podatki.
+- Zapis ima lahko več kategorij. Minute se v statistiki razdelijo med njimi.
+- Kdor ni administrator, vpisuje od včeraj naprej.
+- Pod naslovom sta datum in trajanje, privzeto danes in 60 minut. Naslov ponudi pretekle naslove.
+- Ocene počutja ureja administrator v Nastavitve → Možnosti.
+
 ## 0.11.1
 
 - Izvajalec z dovoljenjem za predlaganje termina pri »Nov zapis« spet dobi obrazec za zapis.

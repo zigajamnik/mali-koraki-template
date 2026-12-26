@@ -29,7 +29,7 @@ service cloud.firestore {
  }
  match /settings/main {
  allow read: if active();
- allow write: if admin() && incoming().keys().hasOnly(['categories','max','updated','audience']) && incoming().get('audience','Vsi') in ['Vsi','Družina'] && incoming().categories is list && incoming().max is int && incoming().max>=0 && incoming().max<=250000;
+ allow write: if admin() && incoming().keys().hasOnly(['categories','max','moods','updated','audience']) && incoming().get('moods',[]) is list && incoming().get('moods',[]).size()<=20 && incoming().get('audience','Vsi') in ['Vsi','Družina'] && incoming().categories is list && incoming().max is int && incoming().max>=0 && incoming().max<=250000;
  }
  match /children/{c}{
  allow get: if member(c);
@@ -47,36 +47,41 @@ service cloud.firestore {
  match /items/{i}{
  function photo(photos,n){let p=photos[n]; return p.id is string && p.id.matches('[a-zA-Z0-9_-]+') && p.size is int && p.size<=250000 && p.mime=='image/webp';}
  function gallery(p){let n=p.size(); return n==0 || (n<=5 && photo(p,0) && (n<2 || photo(p,1)) && (n<3 || photo(p,2)) && (n<4 || photo(p,3)) && (n<5 || photo(p,4)));}
- function valid(d){return d.keys().hasOnly(['kind','date','title','category','time','minutes','mood','details','notes','response','good','hard','next','parent','end','progress','status','author','uid','created','history','photos','updated','reactions','audience','gain','source','milestones','marked','reactedAt','assignee','viewers']) && d.get('assignee','') is string && d.get('viewers',[]) is list && d.get('viewers',[]).size()<=20 && d.get('milestones',{}) is map && d.get('milestones',{}).size()<=20 && d.get('gain',0) is int && d.get('gain',0)>=0 && d.get('gain',0)<=100 && d.audience in ['Vsi','Družina']
+ function valid(d){return d.keys().hasOnly(['kind','date','title','category','time','minutes','mood','details','notes','response','good','hard','next','parent','end','progress','status','author','uid','created','history','photos','updated','reactions','audience','gain','source','milestones','marked','reactedAt','assignee','viewers','categories']) && listed(d) && d.get('assignee','') is string && d.get('viewers',[]) is list && d.get('viewers',[]).size()<=20 && d.get('milestones',{}) is map && d.get('milestones',{}).size()<=20 && d.get('gain',0) is int && d.get('gain',0)>=0 && d.get('gain',0)<=100 && d.audience in ['Vsi','Družina']
  && d.kind in ['Cilj','Zapis','Komentar','Načrt'] && d.title is string && d.title.size()>0 && d.title.size()<2000 && d.date is string && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.category is string && (d.kind=='Komentar'||d.category.size()>0)
  && d.minutes is int && d.minutes>=0 && d.progress is int && d.progress>=0 && d.progress<=100 && d.history is list && d.photos is list && gallery(d.photos) && d.details is string && d.notes is string && d.response is string && d.good is string && d.hard is string && d.next is string && d.status is string && d.mood is string && d.end is string && d.created is string && d.updated==request.time && d.parent is string && d.time is string && d.author is string && d.uid is string;}
+ function listed(d){return !('categories' in d) || (d.categories is list && d.categories.size()>0 && d.categories.size()<=30 && d.category==d.categories[0]);}
  function reactions(d){return d.get('reactions',{});}
  function entry(h,name){return h.keys().hasOnly(['when','uid','by','text']) && h.when is string && h.uid==request.auth.uid && h.by==name && h.text is string && h.text.size()<=5000;}
  function tracked(now,old,name){let n=old.size(); return entry(now[now.size()-1],name)
  && (n<50 ? now.size()==n+1 && (n==0 || now[0:n]==old) : now.size()==50 && now[0:49]==old[n-49:n]);}
  function item(id){return /databases/$(database)/documents/children/$(c)/items/$(id);}
  function current(p){return google() && p.active==true && c in p.children;}
- function clear(p,d){return (p.get('family',true)==true || d.audience=='Vsi') && (!('categories' in p) || d.category in p.categories);}
+ function clear(p,d){return (p.get('family',true)==true || d.audience=='Vsi') && (!('categories' in p) || d.category in p.categories || ('categories' in d && d.categories.hasAny(p.categories)));}
+ function writes(p,d){return !('categories' in p) || p.categories.hasAll(d.get('categories',[d.category]));}
+ // Kdor ni administrator, vpisuje od včeraj naprej. Ura doda zamik za Ljubljano.
+ function recent(d){return timestamp.date(int(d.date[0:4]),int(d.date[5:7]),int(d.date[8:10]))>=(request.time+duration.value(1,'h')-duration.value(1,'d')).date();}
  function assigned(d){return d.get('assignee','')==email();}
  function shared(d){return email() in d.get('viewers',[]);}
  function open(p,d){return (p.role!='Izvajalec' || 'categories' in p) && clear(p,d);}
  function sees(d){let p=me(); return google() && p.active==true && (p.role=='Administrator' || (c in p.children && (assigned(d) || shared(d) || open(p,d))));}
  function filled(d,o,p){return c in p.children && assigned(o) && assigned(d) && d.uid==request.auth.uid && d.author==p.name && d.created==o.created
- && o.kind in ['Načrt','Zapis'] && !(o.get('status','') in ['Predlog','Zavrnjen']) && d.kind=='Zapis' && d.category==o.category && d.date==o.date && d.parent==o.parent && d.audience==o.audience && d.get('viewers',[])==o.get('viewers',[]);}
- function proposing(d){let p=me(); return current(p) && p.role=='Izvajalec' && p.get('propose',false)==true && d.kind=='Načrt' && d.status=='Predlog' && assigned(d) && d.uid==request.auth.uid && d.author==p.name && d.audience=='Družina' && d.get('viewers',[]).size()==0 && d.history.size()==0 && d.photos.size()==0 && d.parent=='' && d.get('milestones',{}).size()==0 && reactions(d).size()==0;}
- function recording(d){let p=me(); return current(p) && p.role=='Izvajalec' && p.get('record',false)==true && d.kind=='Zapis' && assigned(d) && d.uid==request.auth.uid && d.author==p.name && d.audience=='Vsi' && d.get('viewers',[]).size()==0 && d.history.size()==0 && d.get('milestones',{}).size()==0 && reactions(d).size()==0;}
+ && o.kind=='Zapis' && d.kind=='Zapis' && d.category==o.category && d.get('categories',[d.category])==o.get('categories',[o.category]) && d.date==o.date && d.parent==o.parent && d.audience==o.audience && d.get('viewers',[])==o.get('viewers',[]);}
+ function recording(d){let p=me(); return current(p) && p.role=='Izvajalec' && p.get('record',false)==true && d.kind=='Zapis' && assigned(d) && d.uid==request.auth.uid && d.author==p.name && d.audience=='Vsi' && d.get('viewers',[]).size()==0 && d.history.size()==0 && d.get('milestones',{}).size()==0 && reactions(d).size()==0 && recent(d);}
  function commentable(d){return d.kind!='Komentar' || follows(d,get(item(d.parent)).data);}
- function follows(d,p){return d.category==p.category && d.get('assignee','') in ['', p.get('assignee','')] && (d.audience=='Družina' || p.audience=='Vsi');}
+ function follows(d,p){return d.category==p.category && d.get('categories',[d.category])==p.get('categories',[p.category]) && d.get('assignee','') in ['', p.get('assignee','')] && (d.audience=='Družina' || p.audience=='Vsi');}
  function changeable(d,o){let p=me(); return google() && p.active==true
  && (p.role=='Administrator' || filled(d,o,p) || (c in p.children && (p.role=='Urednik' || (p.role=='Bralec' && o.kind=='Komentar'))
  && d.get('assignee','')==o.get('assignee','') && d.get('viewers',[])==o.get('viewers',[])
  && o.uid==request.auth.uid && d.uid==o.uid && d.author==o.author && d.created==o.created
- && o.kind!='Cilj' && (d.kind==o.kind || (o.kind=='Načrt' && d.kind=='Zapis'))
+ && o.kind!='Cilj' && d.kind==o.kind && (d.kind!='Zapis' || d.date==o.date || recent(d))
+ && (d.kind=='Komentar' || d.get('categories',[d.category])==o.get('categories',[o.category]) || writes(p,d))
  && d.audience==o.get('audience','Družina') && clear(p,o) && clear(p,d) && commentable(d)))
  && tracked(d.history,o.history,p.name) && reactions(d)==reactions(o);}
- function relabelled(d,o){return d.diff(o).affectedKeys().hasOnly(['audience','category','assignee','updated']) && d.get('assignee','') is string && d.updated==request.time && d.audience in ['Vsi','Družina'] && d.category is string
+ function relabelled(d,o){return d.diff(o).affectedKeys().hasOnly(['audience','category','categories','assignee','updated']) && d.get('assignee','') is string && d.updated==request.time && d.audience in ['Vsi','Družina'] && d.category is string
  && (admin() || (d.kind=='Komentar' && edit(c) && d.get('assignee','')==o.get('assignee','') && d.audience==o.get('audience','Družina')
- && getAfter(item(d.parent)).data.uid==request.auth.uid && getAfter(item(d.parent)).data.category==d.category));}
+ && getAfter(item(d.parent)).data.uid==request.auth.uid && getAfter(item(d.parent)).data.category==d.category
+ && getAfter(item(d.parent)).data.get('categories',[d.category])==d.get('categories',[d.category])));}
  function gain(d){return d.parent==i ? d.get('gain',0) : 0;}
  function clamp(n){return n<0 ? 0 : (n>100 ? 100 : n);}
  function advanced(d,o){let p=me(); let s=item(d.source); let kept=existsAfter(s);
@@ -101,7 +106,7 @@ service cloud.firestore {
  function filler(d){let p=me(); return current(p) && d.uid==request.auth.uid && assigned(d);}
  allow get: if sees(resource.data) || (resource==null && member(c));
  allow list: if sees(resource.data);
- allow create: if writable() && valid(incoming()) && (admin() || (me().role=='Izvajalec' ? (incoming().kind=='Zapis' ? recording(incoming()) : proposing(incoming())) : (mine(incoming()) && commentable(incoming()) && (incoming().audience=='Vsi' || incoming().kind=='Komentar') && incoming().author==me().name && (incoming().get('assignee','')=='' || incoming().kind=='Komentar') && incoming().get('viewers',[]).size()==0 && incoming().history.size()==0 && reactions(incoming()).size()==0)));
+ allow create: if writable() && valid(incoming()) && (admin() || (me().role=='Izvajalec' ? recording(incoming()) : (mine(incoming()) && commentable(incoming()) && (incoming().kind!='Zapis' || (recent(incoming()) && writes(me(),incoming()))) && (incoming().audience=='Vsi' || incoming().kind=='Komentar') && incoming().author==me().name && (incoming().get('assignee','')=='' || incoming().kind=='Komentar') && incoming().get('viewers',[]).size()==0 && incoming().history.size()==0 && reactions(incoming()).size()==0)));
  allow create: if writable() && restored(incoming());
  allow update: if resource.data.kind=='Cilj' && ticked(incoming(),resource.data) && writable();
  allow update: if reacted(incoming(),resource.data) && sees(resource.data) && writable();

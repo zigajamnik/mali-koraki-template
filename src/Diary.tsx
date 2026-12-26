@@ -24,10 +24,8 @@ import * as api from "./service";
 import { describeError, UserError } from "./errors";
 import {
   blank,
-  guestPerson,
-  isProposal,
-  isRejected,
-  NEW_PERSON,
+  categoriesOf,
+  withCategories,
   canSee,
   compress,
   defaults,
@@ -48,13 +46,10 @@ import {
 } from "./model";
 import { Button } from "./components/ui/button";
 import { Calendar } from "./components/Calendar";
-import { CalendarImport } from "./components/CalendarImport";
-import { Invitation, mailLink } from "./components/Invitation";
 import { EntryCard, type EntryActions } from "./components/EntryCard";
-import { EntryForm, type NewPerson } from "./components/EntryForm";
+import { EntryForm } from "./components/EntryForm";
 import { MinutesChart } from "./components/MinutesChart";
 import { findNews, News, type Novelty } from "./components/News";
-import { Proposals } from "./components/Proposals";
 import { Select } from "./components/Select";
 import { Trash } from "./components/Trash";
 import { GalleryPage, Lightbox } from "./pages/GalleryPage";
@@ -107,7 +102,6 @@ export function Diary({
   const today = iso(),
     admin = me.role == "Administrator",
     write = admin || me.role == "Urednik",
-    proposer = me.role == "Izvajalec" && !!me.propose,
     recorder = me.role == "Izvajalec" && !!me.record,
     viewer = { ...me, email },
     allPhotos = admin || me.photos !== false;
@@ -138,22 +132,19 @@ export function Diary({
     [search, setSearch] = useState(""),
     [category, setCategory] = useState(""),
     [author, setAuthor] = useState(""),
-    [kind, setKind] = useState(""),
     [reverse, setReverse] = useState(false),
     [limit, setLimit] = useState(20);
   const [omit, setOmit] = useState<string[]>([]),
     [pictures, setPictures] = useState(false),
     [compared, setCompared] = useState<Item[]>();
   const [draft, setDraft] = useState<Draft>(),
+    [titles, setTitles] = useState<string[]>([]),
     [zoom, setZoom] = useState("");
 
   const [personal, setPersonal] = useState<Personal>(),
     [news, setNews] = useState<Novelty[]>([]),
     [focus, setFocus] = useState(""),
     [onlyNew, setOnlyNew] = useState(false),
-    [invite, setInvite] = useState(""),
-    [proposals, setProposals] = useState<List<Item>>({}),
-    [decided, setDecided] = useState<{ link: string; text: string }>(),
     [undo, setUndo] = useState<{ id: string; title: string }>();
   const { mode, theme, idle } = preferences;
   const setMode = (mode: string) => setPreferences({ ...preferences, mode });
@@ -177,7 +168,6 @@ export function Diary({
     setSearch("");
     setAuthor("");
     setCategory("");
-    setKind("");
     setLimit(20);
     setZoom("");
     setMessage("");
@@ -290,13 +280,6 @@ export function Diary({
     };
   }, [revision]);
   useEffect(() => {
-    setProposals({});
-    if (!admin || !selected) return;
-    return api.watchProposals(base, setProposals, (reason) =>
-      setMessage(describeError(reason)),
-    );
-  }, [selected, revision]);
-  useEffect(() => {
     let live = true;
     setRanged({});
     if (!selected || !lo || !hi || lo > hi) return;
@@ -346,10 +329,7 @@ export function Diary({
       live = false;
     };
   }, [selected, api.demo ? revision : 0]);
-  useEffect(
-    () => setCompared(undefined),
-    [selected, author, category, search, kind],
-  );
+  useEffect(() => setCompared(undefined), [selected, author, category, search]);
 
   useEffect(() => {
     api
@@ -357,6 +337,20 @@ export function Diary({
       .then(setPersonal)
       .catch((reason) => setMessage(describeError(reason)));
   }, []);
+  // Pretekle naslove preberemo šele ob odprtju obrazca za zapis.
+  const writing = draft?.item.kind == "Zapis";
+  useEffect(() => {
+    if (!writing || !selected) return;
+    let live = true;
+    api
+      .titles(base, viewer)
+      .then((found) => live && setTitles(found))
+      .catch(() => {});
+    return () => {
+      live = false;
+      setTitles([]);
+    };
+  }, [writing, selected]);
   const since =
     personal?.seen?.[selected] ??
     new Date(new Date(today).getTime() - 7 * 864e5).toISOString();
@@ -448,8 +442,8 @@ export function Diary({
         : undefined;
       const same =
         !!current && (current.updated?.toMillis() ?? 0) == saved.base;
-      if (!write && !same) {
-        setMessage("Termin se je medtem spremenil. Odprite ga znova.");
+      if (!write && !recorder && !same) {
+        setMessage("Zapis se je medtem spremenil. Odprite ga znova.");
         keep({ draft: null });
         return;
       }
@@ -508,77 +502,57 @@ export function Diary({
   };
   const findCategory = (x: Item) =>
     options.categories.find((c) => c.id == x.category);
-  const categoryName = (x: Item) => findCategory(x)?.name ?? x.category;
+  const categoryName = (id: string) =>
+    options.categories.find((c) => c.id == id)?.name ?? id;
   const owns = (x: Item) =>
     admin ||
     (x.uid == uid && (write ? x.kind != "Cilj" : x.kind == "Komentar"));
   const seesPhotos = (x: Item) =>
     allPhotos || x.uid == uid || x.assignee == email;
-  /** Termin, dodeljen prijavljeni osebi, ki ga lahko izpolni ali popravi. */
+  /** Izvajalčev lasten zapis, ki ga lahko popravi. */
   const fills = (x?: Item) =>
-    !admin &&
-    !!x &&
-    x.assignee == email &&
-    !isProposal(x) &&
-    !isRejected(x) &&
-    (x.kind == "Načrt" || x.kind == "Zapis");
+    !admin && !!x && x.assignee == email && x.kind == "Zapis";
   function edit(item: Item, id = "") {
     setMessage("");
     const parent = item.kind == "Komentar" ? items[item.parent] : undefined;
     // O vidnosti odloča administrator. Drugi zapisi sledijo nastavitvam oseb.
     const audience =
       parent || id ? ((parent ?? item).audience ?? "Družina") : "Vsi";
+    const chosen = categoriesOf(parent ?? item);
+    // Kategorije izbere oseba sama; vnaprej je označena le, če je na voljo ena.
+    const choices = (recorder ? options : allowed).categories.filter(
+      (c) => c.active,
+    );
     setDraft({
       id: id || crypto.randomUUID(),
       previous: id ? items[id] : undefined,
       item: {
         ...item,
-        // Komentar pod terminom vidi tudi dodeljena oseba.
+        // Komentar pod zapisom vidi tudi oseba, na katero je zapis vezan.
         ...(parent && { assignee: parent.assignee ?? "" }),
         audience,
-        category:
-          (parent ?? item).category ||
-          (proposer || recorder ? options : allowed).categories.find(
-            (c) => c.active,
-          )?.id ||
-          "",
+        ...(parent
+          ? {
+              category: parent.category,
+              ...(parent.categories && { categories: parent.categories }),
+            }
+          : withCategories(
+              chosen.length
+                ? chosen
+                : choices.length == 1
+                  ? [choices[0].id]
+                  : [],
+            )),
       },
     });
   }
-  /** Doda osebo, ki ji dodeljujemo termin, in vrne njen naslov. */
-  async function addPerson(input?: NewPerson) {
-    const address = input?.email.trim().toLowerCase() ?? "",
-      name = input?.name.trim() ?? "";
-    if (!name || !address) throw new UserError("Vpišite ime in naslov osebe.");
-    const known = people[address];
-    if (address == email || (known && !known.active))
-      throw new UserError("Tej osebi termina ni mogoče dodeliti.");
-    if (known && !["Izvajalec", "Urednik"].includes(known.role))
-      throw new UserError(
-        "Ta naslov že pripada osebi z vlogo " + known.role + ".",
-      );
-    if (!known?.children.includes(selected)) {
-      await api.save({
-        ["allowedUsers/" + address]: known
-          ? { ...known, children: [...known.children, selected] }
-          : guestPerson(name, selected),
-      });
-    }
-    return { address, fresh: !known };
-  }
-  async function submit(
-    { id, previous }: Draft,
-    item: Item,
-    files: File[],
-    person?: NewPerson,
-  ) {
+  async function submit({ id, previous }: Draft, item: Item, files: File[]) {
     const path = base + "/" + id,
       images: api.Changes = {};
     const { updated: _, ...data } = item;
     const next: Item = {
       ...data,
       title: item.title.trim(),
-      // Izpolnjen termin postane zapis osebe, ki ga je izpolnila.
       uid: fills(previous) ? uid : previous?.uid || uid,
       author: fills(previous) ? me.name : previous?.author || me.name,
       created: previous?.created || new Date().toISOString(),
@@ -594,6 +568,15 @@ export function Diary({
         Object.entries(next.milestones).filter(([, m]) => m.title.trim()),
       );
     if (!next.title) throw new UserError("Vpišite besedilo.");
+    if (next.kind != "Komentar" && !categoriesOf(next).length)
+      throw new UserError("Izberite vsaj eno kategorijo.");
+    if (
+      !admin &&
+      next.kind == "Zapis" &&
+      next.date != previous?.date &&
+      next.date < shift(today, -1)
+    )
+      throw new UserError("Vpisujete lahko za včeraj, danes in naprej.");
     if (files.length + next.photos.length > 5)
       throw new UserError("Zapis ima lahko največ 5 fotografij.");
     for (const file of files) {
@@ -606,21 +589,10 @@ export function Diary({
     for (const photo of previous?.photos || [])
       if (!next.photos.some((p) => p.id == photo.id))
         images[path + "/images/" + photo.id] = null;
-    if (proposer && !previous && next.kind == "Načrt") {
-      next.status = "Predlog";
-      next.assignee = email;
-      next.audience = "Družina";
-    }
     // Izvajalčev zapis je vezan nanj, da ga vidi in lahko popravi.
     if (recorder && !previous && next.kind == "Zapis") {
       next.assignee = email;
       next.audience = "Vsi";
-    }
-    let invited = "";
-    if (next.assignee == NEW_PERSON) {
-      const added = await addPerson(person);
-      next.assignee = added.address;
-      if (added.fresh) invited = added.address;
     }
     // Komentarji morajo ostati vidni istim osebam kot zapis.
     const labels: api.Labels = {};
@@ -628,12 +600,15 @@ export function Diary({
     const assigneeChanged = (previous?.assignee ?? "") != (next.assignee ?? "");
     if (
       previous &&
-      (audienceChanged || assigneeChanged || previous.category != next.category)
+      (audienceChanged ||
+        assigneeChanged ||
+        String(categoriesOf(previous)) != String(categoriesOf(next)))
     )
       for (const [key, v] of Object.entries(items))
         if (v.kind == "Komentar" && v.parent == id)
           labels[base + "/" + key] = {
             category: next.category,
+            ...(next.categories && { categories: next.categories }),
             assignee: next.assignee ?? "",
             audience:
               (admin && audienceChanged ? next.audience : v.audience) ??
@@ -647,36 +622,8 @@ export function Diary({
       labels,
       goals.map(([k]) => k),
     );
-    if (invited) setInvite(invited);
   }
   const goalIds = () => goals.map(([k]) => k);
-  /** Administrator potrdi ali zavrne predlagani termin. */
-  const decide = (id: string, item: Item, accept: boolean) =>
-    act(async () => {
-      const { updated: _, ...data } = item;
-      await api.saveItem(
-        base + "/" + id,
-        {
-          ...data,
-          status: accept ? "Načrtovan" : "Zavrnjen",
-          audience: accept ? "Vsi" : "Družina",
-          history: revise(item, uid, me.name),
-        },
-        item,
-        {},
-        {},
-        goalIds(),
-      );
-      if (item.assignee)
-        setDecided({
-          text: accept ? "Termin je potrjen." : "Predlog je zavrnjen.",
-          link: mailLink(
-            item.assignee,
-            accept ? "Termin je potrjen" : "Termin ni potrjen",
-            `Pozdravljeni,\r\n\r\ntermin »${item.title}« (${fmt(item.date)} ${item.time}) ${accept ? "je potrjen" : "žal ni potrjen"}.\r\n\r\nLep pozdrav`,
-          ),
-        });
-    });
   function remove(id: string, item: Item) {
     const lost = goals.some(([k]) => k == item.parent) && item.gain;
     const note = lost ? " Cilju se odšteje " + lost + " %." : "";
@@ -723,9 +670,8 @@ export function Diary({
   const goals = entries.filter(([, x]) => x.kind == "Cilj");
   const rows = entries.filter(
     ([, x]) =>
-      ["Zapis", "Načrt"].includes(x.kind) &&
-      (!kind || x.kind == kind) &&
-      (!category || x.category == category) &&
+      x.kind == "Zapis" &&
+      (!category || categoriesOf(x).includes(category)) &&
       (!author || x.author == author) &&
       [x.title, x.details, x.notes, x.response, x.good, x.hard, x.next]
         .join(" ")
@@ -733,9 +679,7 @@ export function Diary({
         .includes(search.toLowerCase()),
   );
   const done = rows
-    .filter(([k, x]) => {
-      return x.kind == "Zapis" && !(page == "statistika" && omit.includes(k));
-    })
+    .filter(([k]) => !(page == "statistika" && omit.includes(k)))
     .map(([, x]) => x);
   const week = done.filter((x) => x.date >= monday(today) && x.date <= today);
   const photos = rows.flatMap(([k, x]) =>
@@ -753,15 +697,15 @@ export function Diary({
     uid,
     name: me.name,
     comment: me.role != "Izvajalec",
-    fill: (id, item) => edit({ ...item, kind: "Zapis" }, id),
+    fill: (id, item) => edit(item, id),
     fills,
     write,
-    decide: admin ? decide : undefined,
     fresh: freshness,
     seen: markSeen,
     since,
     items,
     category: findCategory,
+    categoryName,
     owns,
     seesPhotos,
     edit,
@@ -931,17 +875,6 @@ export function Diary({
             ))}
           </select>
           {api.demo && <small>DEMO</small>}
-          {(write || proposer) && child && (
-            <Button
-              className="appointment"
-              onClick={() =>
-                edit(blank("Načrt", page == "koledar" ? date : today))
-              }
-            >
-              <CalendarDays />
-              {proposer ? "Predlagaj termin" : "Termin"}
-            </Button>
-          )}
           {(write || recorder) && child && (
             <Button
               onClick={() =>
@@ -975,15 +908,6 @@ export function Diary({
               Zavrzi
             </button>
           </article>
-        )}
-        {page == "pregled" && admin && (
-          <Proposals
-            rows={proposals}
-            categoryName={categoryName}
-            busy={busy}
-            decide={decide}
-            open={openEntry}
-          />
         )}
         {page == "pregled" ? (
           <section className="hero">
@@ -1051,15 +975,6 @@ export function Diary({
                   ...new Set(entries.map(([, v]) => v.author).filter(Boolean)),
                 ]}
               />
-              <Select
-                empty="Vrsta"
-                value={kind}
-                onChange={setKind}
-                options={[
-                  { value: "Zapis", label: "Zapisi" },
-                  { value: "Načrt", label: "Termini" },
-                ]}
-              />
               <button onClick={() => setReverse(!reverse)}>
                 {reverse ? "Najstarejši" : "Najnovejši"}
               </button>
@@ -1093,27 +1008,6 @@ export function Diary({
         {page == "pregled" && (
           <News news={unread} open={openEntry} clear={markAll} />
         )}
-        {page == "pregled" &&
-          proposer &&
-          rows.some(([, x]) => isProposal(x) || isRejected(x)) && (
-            <article>
-              <h2>Moji predlogi</h2>
-              {list(
-                rows
-                  .filter(([, x]) => isProposal(x) || isRejected(x))
-                  .reverse(),
-              )}
-            </article>
-          )}
-        {page == "pregled" &&
-          rows.some(([, x]) => x.kind == "Načrt" && fills(x)) && (
-            <article>
-              <h2>Moji termini</h2>
-              {list(
-                rows.filter(([, x]) => x.kind == "Načrt" && fills(x)).reverse(),
-              )}
-            </article>
-          )}
         {page == "pregled" && (
           <div className="cols">
             <article>
@@ -1123,7 +1017,7 @@ export function Diary({
                   Vsi <ArrowRight />
                 </button>
               </h2>
-              {list(rows.filter(([, x]) => x.kind == "Zapis").slice(0, 4))}
+              {list(rows.slice(0, 4))}
             </article>
             <div>
               {recentComments.length > 0 && (
@@ -1160,14 +1054,6 @@ export function Diary({
                 />
               </article>
             </div>
-            <article>
-              <h2>Prihajajoči termini</h2>
-              {list(
-                rows
-                  .filter(([, x]) => x.kind == "Načrt" && x.date >= today)
-                  .reverse(),
-              )}
-            </article>
           </div>
         )}
         {page == "koledar" && (
@@ -1195,21 +1081,6 @@ export function Diary({
                   </button>
                   <button onClick={() => setDate(today)}>Danes</button>
                 </>
-              )}
-              {admin && child && (
-                <CalendarImport
-                  base={base}
-                  categories={options.categories}
-                  uid={uid}
-                  name={me.name}
-                  email={email}
-                  child={{ id: selected, name: child.name }}
-                  people={people}
-                  done={(count) => {
-                    setRevision((n) => n + 1);
-                    setMessage("Uvoženih terminov: " + count);
-                  }}
-                />
               )}
             </div>
             {["Mesec", "Teden"].includes(mode) && (
@@ -1303,16 +1174,6 @@ export function Diary({
             }}
           />
         )}
-        {invite && <Invitation address={invite} close={() => setInvite("")} />}
-        {decided && (
-          <div className="toast" role="status">
-            {decided.text}
-            <a href={decided.link}>Obvesti po e-pošti</a>
-            <button aria-label="Skrij" onClick={() => setDecided(undefined)}>
-              <X />
-            </button>
-          </div>
-        )}
         {undo && (
           <div className="toast" role="status">
             »{undo.title}« je v košu.
@@ -1356,24 +1217,8 @@ export function Diary({
             goals={goals}
             advanced={me.advanced ?? preferences.advanced}
             {...{ admin, busy, message }}
-            filling={fills(draft.previous)}
-            proposing={
-              proposer && !draft.previous && draft.item.kind == "Načrt"
-            }
-            assignees={Object.entries(people)
-              .filter(
-                ([, p]) =>
-                  p.active &&
-                  p.role != "Administrator" &&
-                  p.role != "Bralec" &&
-                  p.children.includes(selected),
-              )
-              .map(([value, p]) => ({
-                value,
-                label: p.name,
-                hint: p.relation || value,
-              }))
-              .sort((a, b) => a.label.localeCompare(b.label, "sl"))}
+            locked={fills(draft.previous)}
+            titles={titles}
             guests={Object.entries(people)
               .filter(
                 ([, p]) =>
@@ -1382,7 +1227,7 @@ export function Diary({
                   p.children.includes(selected),
               )
               .map(([value, p]) => ({ value, label: p.name }))}
-            options={proposer || recorder ? options : allowed}
+            options={recorder ? options : allowed}
             viewers={(item) =>
               Object.entries(people)
                 .filter(
@@ -1402,9 +1247,9 @@ export function Diary({
               setDraft(undefined);
               if (personal?.draft?.id == draft.id) keep({ draft: null });
             }}
-            submit={(item, files, person) =>
+            submit={(item, files) =>
               act(async () => {
-                await submit(draft, item, files, person);
+                await submit(draft, item, files);
                 if (personal?.draft) await keep({ draft: null });
               })
             }

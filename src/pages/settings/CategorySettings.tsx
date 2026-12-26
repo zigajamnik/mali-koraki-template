@@ -1,6 +1,7 @@
 import { Plus } from "lucide-react";
 import * as api from "../../service";
-import type { Category } from "../../model";
+import { defaultMoods, NO_MOOD, type Category } from "../../model";
+import { MoodSettings } from "./MoodSettings";
 import type { SettingsProps } from "../SettingsPage";
 
 export function CategorySettings({
@@ -27,8 +28,25 @@ export function CategorySettings({
       setMessage("Vsaka kategorija potrebuje svoje ime.");
       return;
     }
+    const moods = (options.moods ?? defaultMoods).map((m) => ({
+      name: m.name.trim(),
+      face: m.face.trim(),
+    }));
+    const feelings = [NO_MOOD, ...moods.map((m) => m.name)].map((n) =>
+      n.toLowerCase(),
+    );
+    if (
+      moods.some((m) => !m.name) ||
+      new Set(feelings).size < feelings.length
+    ) {
+      setMessage("Vsako počutje potrebuje svoje ime.");
+      return;
+    }
     act(
-      () => api.save({ "settings/main": { categories, max: options.max } }),
+      () =>
+        api.save({
+          "settings/main": { categories, moods, max: options.max },
+        }),
       "Nastavitve so shranjene",
     );
   }
@@ -99,6 +117,7 @@ export function CategorySettings({
           Dodaj kategorijo
         </button>
       </article>
+      <MoodSettings {...{ options, setOptions }} />
       <article>
         <h2>Fotografije</h2>
         <div className="fields">

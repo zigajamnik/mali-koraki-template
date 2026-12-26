@@ -75,6 +75,7 @@ const labels: Record<string, string> = {
   avatar: "Slika profila",
   max: "Največja velikost slike",
   categories: "Kategorije",
+  moods: "Vrste počutja",
 };
 /** Te vrednosti nastajajo same in niso vsebina, ki bi jo primerjali. */
 const ignored = ["updated", "history", "reactions", "reactedAt", "deleting"];
@@ -108,7 +109,12 @@ function show(field: string, v: any, names: Record<string, string>): string {
   if (field == "avatar") return "slika";
   if (field == "photos") return v.length + " fotografij";
   if (field == "milestones") return Object.keys(v).length + " mejnikov";
-  if (field == "categories") return v.map((c: Row) => c.name).join(", ");
+  if (field == "categories" || field == "moods")
+    return v
+      .map((c: Row | string) =>
+        typeof c == "string" ? (names[c] ?? c) : c.name,
+      )
+      .join(", ");
   if (field == "category") return names[v] ?? v;
   if (field == "parent") return names[v] ?? v;
   const text = Array.isArray(v) ? v.join(", ") : String(v);
@@ -123,6 +129,11 @@ const kindOf = (key: string, row: Row) =>
     : key.includes("/items/")
       ? String(row.kind)
       : "Profil otroka";
+
+const listed = (row: Row) =>
+  row.categories?.length ? row.categories : [row.category];
+const parentKey = (key: string, row: Row) =>
+  row.kind == "Komentar" ? key.replace(/[^/]+$/, "") + row.parent : "";
 
 export function compare(
   backup: Rows,
@@ -151,6 +162,9 @@ export function compare(
   const changes: Change[] = [];
   for (const [key, next] of Object.entries(backup)) {
     if (key.includes("/images/")) continue;
+    // Terminov aplikacija ne uporablja več, zato jih ne obnavljamo.
+    if (next.kind == "Načrt" || backup[parentKey(key, next)]?.kind == "Načrt")
+      continue;
     const now = current[key];
     const image = (id: string) => key + "/images/" + id;
     const photos: string[] = (next.photos ?? []).map((p: Row) => p.id);
@@ -161,6 +175,11 @@ export function compare(
           // Nastavitve v kopiji nimajo vseh polj, zato primerjamo samo njena.
           .filter((f) => key != "settings/main" || f in next)
           .filter((f) => stable(now[f]) != stable(next[f]))
+          // Ena sama kategorija v seznamu je enaka starejšemu zapisu brez njega.
+          .filter(
+            (f) =>
+              f != "categories" || stable(listed(now)) != stable(listed(next)),
+          )
           .map((f) => ({
             label: labels[f] ?? f,
             now: show(f, now[f], names),
@@ -188,7 +207,7 @@ export function compare(
     });
   }
   const extra = Object.entries(current)
-    .filter(([key]) => !backup[key])
+    .filter(([key, row]) => !backup[key] && row.kind != "Načrt")
     .map(([key, row]) => ({
       key,
       type: kindOf(key, row),

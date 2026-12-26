@@ -1,18 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  Check,
-  Copy,
-  MessageCircle,
-  Pencil,
-  PencilLine,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Copy, MessageCircle, Pencil, PencilLine, Trash2 } from "lucide-react";
 import {
   blank,
   fmt,
-  isProposal,
-  isRejected,
+  categoriesOf,
   iso,
   type Category,
   type Item,
@@ -34,10 +25,9 @@ export type EntryActions = {
   seen: (id: string) => void;
   /** Komentarji po tem času so v odprtem novem zapisu označeni. */
   since: string;
-  /** Samo administrator odloča o predlaganih terminih. */
-  decide?: (id: string, item: Item, accept: boolean) => void;
   items: List<Item>;
   category: (item: Item) => Category | undefined;
+  categoryName: (id: string) => string;
   owns: (item: Item) => boolean;
   seesPhotos: (item: Item) => boolean;
   edit: (item: Item, id?: string) => void;
@@ -65,16 +55,13 @@ export function EntryCard({
     .filter(([, v]) => v.kind == "Komentar")
     .sort(([, a], [, b]) => a.created.localeCompare(b.created));
   const activities = linked
-    .filter(([, v]) => v.kind != "Komentar")
+    .filter(([, v]) => v.kind == "Zapis")
     .sort(([, a], [, b]) => b.date.localeCompare(a.date));
   const card = useRef<HTMLDetailsElement>(null);
   const fresh = actions.fresh(id);
   // Po odprtju zapis velja za videnega, oznaka pa ostane, dokler je na zaslonu.
   const [opened, setOpened] = useState<string>();
   const novelty = fresh ?? opened;
-  const proposal = isProposal(item),
-    rejected = isRejected(item),
-    planned = item.kind == "Načrt" && !proposal && !rejected;
   useEffect(() => {
     if (!focused || !card.current) return;
     card.current.open = true;
@@ -83,15 +70,7 @@ export function EntryCard({
   return (
     <details
       ref={card}
-      className={[
-        "entry",
-        fresh && "fresh",
-        proposal && "proposal",
-        rejected && "rejected",
-        planned && "planned",
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      className={fresh ? "entry fresh" : "entry"}
       onToggle={(e) => {
         if (e.currentTarget !== e.target || !e.currentTarget.open || !fresh)
           return;
@@ -111,19 +90,12 @@ export function EntryCard({
         <span>
           <b>{item.title}</b>
           <small>
-            {category?.name ?? item.category} · {item.author}
+            {categoriesOf(item).map(actions.categoryName).join(" + ")} ·{" "}
+            {item.author}
           </small>
           <span className="badges">
             {novelty && <em className="new">{novelty}</em>}
-            {proposal && <em className="ask">Predlog · čaka na potrditev</em>}
-            {rejected && <em className="no">Zavrnjen predlog</em>}
-            {planned && <em className="term">Termin</em>}
-            {planned && item.date < iso() && (
-              <em className="late">ni izpolnjen</em>
-            )}
-            {item.audience == "Družina" && !proposal && !rejected && (
-              <em>🔒 Skrito</em>
-            )}
+            {item.audience == "Družina" && <em>🔒 Skrito</em>}
           </span>
           <SocialSummary item={item} comments={comments.length} />
         </span>
@@ -165,34 +137,10 @@ export function EntryCard({
       })}
       <Reactions item={item} uid={uid} react={(emoji) => react(id, emoji)} />
       <div className="entry-actions">
-        {actions.decide && proposal && (
-          <>
-            <button
-              className="primary"
-              onClick={() => actions.decide!(id, item, true)}
-            >
-              <Check />
-              Potrdi
-            </button>
-            <button onClick={() => actions.decide!(id, item, false)}>
-              <X />
-              Zavrni
-            </button>
-          </>
-        )}
         {actions.fills(item) && !owns(item) && (
           <button className="primary" onClick={() => actions.fill(id, item)}>
             <PencilLine />
-            {item.kind == "Načrt" ? "Izpolni" : "Popravi"}
-          </button>
-        )}
-        {owns(item) && planned && (
-          <button
-            className="primary"
-            onClick={() => edit({ ...item, kind: "Zapis" }, id)}
-          >
-            <Check />
-            Opravljeno
+            Popravi
           </button>
         )}
         {actions.comment && item.kind != "Cilj" && (

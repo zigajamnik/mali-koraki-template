@@ -2279,3 +2279,45 @@ article.proposals {
     font-weight: 600;
   }
 }
+.combo {
+  position: relative;
+}
+.combo ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 4px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 10px 24px #0d1f1826;
+}
+.combo li {
+  padding: 9px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.combo li:hover,
+.combo li[aria-selected="true"] {
+  background: var(--soft);
+}
+.moods {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.moods > div {
+  display: flex;
+  gap: 8px;
+}
+.moods input:first-child {
+  flex: 0 0 56px;
+  width: 56px;
+  text-align: center;
+}
+.moods input {
+  flex: 1;
+  min-width: 0;
+}

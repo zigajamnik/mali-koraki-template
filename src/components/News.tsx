@@ -31,7 +31,7 @@ export function findNews(
   since: string,
 ): Novelty[] {
   const entries: Novelty[] = Object.entries(created)
-    .filter(([, x]) => x.uid != uid)
+    .filter(([, x]) => x.uid != uid && x.kind != "Načrt")
     .map(([id, x]) => ({
       key: id,
       id: x.kind == "Komentar" ? x.parent : id,

@@ -78,16 +78,10 @@ Ponovno zaženi `npm run dev`. Prijavi se z istim naslovom in v Nastavitvah prev
 
 ## 6. Prvi preizkus in varnostne kopije
 
-1. V Nastavitvah najprej shranite kategorije in največjo velikost fotografije. S tem nastane settings/main, ki ga zahtevajo pravila za slike. Dodajte izmišljena otroka. Pri uporabnikih vnesite ime, naslov, odnos, vlogo in označite en profil. Povabilo pomeni vpis med dovoljene naslove. Po shranjevanju izberite Odpri v e-pošti in potrdite pošiljanje. Za ponovno vabilo kliknite Pripravi vabilo.
+1. V Nastavitve → Možnosti najprej shranite kategorije, počutja in največjo velikost fotografije. S tem nastane settings/main, ki ga zahtevajo pravila za slike. Dodajte izmišljena otroka. Pri uporabnikih vnesite ime, naslov, odnos, vlogo in označite en profil. Povabilo pomeni vpis med dovoljene naslove. Po shranjevanju izberite Odpri v e-pošti in potrdite pošiljanje. Za ponovno vabilo kliknite Pripravi vabilo.
 2. V ločenih brskalnikih preverite prijavo administratorja, bralca, urednika in nepovabljenega. Preverite drugi profil, tuje zapise, odvzem pravic in odjavo. Za samodejni preizkus demonstracije brez .env.local zaženite npx playwright install chromium in ob aktivnem razvojnem strežniku na vratih 5173 še node tests/browser.mjs.
 3. V Firestore → Usage spremljajte dnevne operacije, velikost in prenos. [Omejitve](https://firebase.google.com/docs/firestore/quotas) so 1 GiB, dnevno 50.000 branj, 20.000 zapisov in 20.000 izbrisov ter 10 GiB izhodnega prenosa mesečno. Ocena v aplikaciji izpušča indekse. Pregled prostora in kopija bereta vse profile, kopija tudi slike.
 4. Nastavitve → Podatki → izberite dolgo enkratno geslo in prenesite ZIP. Geslo hranite ločeno. Preverite prenos. Ob obnovi izberite datoteko, vnesite isto geslo, preglejte primerjavo in potrdite izbrano. Obnova nič ne briše. Dostopov kopija ne prenaša.
-
-### Uvoz iz Google koledarja (neobvezno)
-
-1. V [Google Cloud Console](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) izberi svoj Firebase projekt in vklopi **Google Calendar API**.
-2. V Google Auth Platform → Data access dodaj obseg `https://www.googleapis.com/auth/calendar.readonly`. V Audience preveri stanje: v načinu Testing dodaj svoj naslov med Test users.
-3. Ker Google obsega ni preveril, se ob prvem uvozu pokaže opozorilo o nepreverjeni aplikaciji. Za lastno družinsko namestitev ga lahko potrdiš pod Advanced.
 
 ## 7. Objavi svojo stran na GitHub Pages
 
@@ -102,7 +96,7 @@ Za ločeno zasebno izvorno kodo in javni repozitorij za statične datoteke pripr
 
 ## 8. Ime aplikacije v Googlovih oknih in e-pošti (neobvezno)
 
-Po prijavi ali uvozu iz koledarja Google uporabniku pošlje sporočilo, na primer »Aplikaciji ID.firebaseapp.com je bil odobren dostop do povezanega Google Računa«. To je običajno obvestilo in ne pomeni napake.
+Po prijavi Google uporabniku pošlje sporočilo, na primer »Aplikaciji ID.firebaseapp.com je bil odobren dostop do povezanega Google Računa«. To je običajno obvestilo in ne pomeni napake.
 
 Preimenovanje Firebase projekta (Project name) tega **ne** spremeni. Na voljo so tri stopnje:
 
@@ -125,7 +119,7 @@ Repozitorij, ustvarjen iz predloge, se ne posodablja sam.
 
 - **Vidim demonstracijo.** Preveri ime .env.local, nato znova zaženi Vite. Na GitHubu preveri Variables in zadnji zagon Actions.
 - **Prijava se zavrne.** Preveri Google provider, Authorized domains, dokument allowedUsers in dovoljenja pojavnih oken.
-- **Slike se ne shranijo.** Kot administrator shrani Nastavitve → Kategorije in fotografije. Preveri, da je omejitev večja od nič.
+- **Slike se ne shranijo.** Kot administrator shrani Nastavitve → Možnosti. Preveri, da je omejitev večja od nič.
 - **Pages vrne 404.** Preveri ime repozitorija v naslovu, izbrani vir objave in zavihek Actions.
 - **Želim prenesti še podatke.** Podatki niso del kode. Lastnik z dovoljenjem za prenos lahko v stari namestitvi izvozi šifriran ZIP in ga obnovi v novi. Pred tem preberi [omejitve obnovitve](SECURITY.md). Dostop uporabnikom dodeli na novo. Novi Firebase UID lahko spremeni lastništvo starih zapisov, zato najprej preveri uredniške pravice na testnih podatkih.
 

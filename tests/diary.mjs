@@ -22,7 +22,7 @@ import {
 } from "firebase/firestore";
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { blank, revise } from "../src/model.ts";
+import { blank, iso, revise, shift } from "../src/model.ts";
 import { overwrite, restoreGroups } from "../src/restore.ts";
 
 let env, admin, editor, other, reader, stranger, teacher, physio, guest;
@@ -544,6 +544,79 @@ test("categories decide what a person sees and where they write", async () => {
   await assertSucceeds(batch.commit());
 });
 
+test("only the administrator writes entries older than yesterday", async () => {
+  await seedItem();
+  const own = (db) => doc(db, root + "/items/d");
+  const entry = (days, extra = {}) =>
+    item("editor", { date: shift(iso(), days), ...extra });
+  await assertFails(setDoc(own(editor), stamped(entry(-2))));
+  await assertSucceeds(setDoc(own(editor), stamped(entry(30))));
+  await assertSucceeds(
+    setDoc(doc(editor, root + "/items/d1"), stamped(entry(-1))),
+  );
+  await bypass((db) => setDoc(own(db), stamped(entry(-40))));
+  const edit = (db, days, extra) =>
+    setDoc(
+      own(db),
+      stamped(
+        entry(days, {
+          ...extra,
+          history: revise(entry(-40), "editor", "editor"),
+        }),
+      ),
+    );
+  await assertFails(edit(editor, -5));
+  await assertSucceeds(edit(editor, -40, { details: "popravek" }));
+  await assertSucceeds(
+    setDoc(
+      doc(admin, root + "/items/e"),
+      stamped(item("admin", { date: "2001-01-05" })),
+    ),
+  );
+});
+
+test("any of several categories opens an entry, all are needed to write", async () => {
+  await seedItem();
+  const two = (ids) => ({ category: ids[0], categories: ids });
+  await bypass((db) =>
+    setDoc(
+      doc(db, root + "/items/m"),
+      stamped(item("editor", two(["Učenje", "Terapija"]))),
+    ),
+  );
+  const items = collection(physio, root + "/items");
+  await assertSucceeds(getDoc(doc(physio, root + "/items/m")));
+  const mine = where("categories", "array-contains-any", [
+    "Terapija",
+    "Gibanje",
+  ]);
+  const visible = where("audience", "==", "Vsi");
+  for (const filters of [
+    [where("date", ">=", "2000-01-01"), where("date", "<=", "2100-01-01")],
+    [where("kind", "==", "Zapis")],
+    [where("created", ">", "2000")],
+  ])
+    await assertSucceeds(getDocs(query(items, mine, visible, ...filters)));
+  await assertFails(
+    getDocs(
+      query(
+        items,
+        where("categories", "array-contains-any", ["Učenje"]),
+        visible,
+      ),
+    ),
+  );
+  const send = (ids, extra = {}) =>
+    setDoc(
+      doc(physio, root + "/items/n"),
+      stamped(item("physio", { ...two(ids), ...extra })),
+    );
+  await assertFails(send(["Terapija", "Učenje"]));
+  await assertFails(send(["Terapija"], { category: "Gibanje" }));
+  await assertFails(send([], { category: "Terapija" }));
+  await assertSucceeds(send(["Terapija", "Gibanje"]));
+});
+
 test("an entry advances its goal by exactly the recorded amount", async () => {
   await seedItem();
   const goals = { a: 40, b: 95 };
@@ -589,7 +662,7 @@ test("an entry advances its goal by exactly the recorded amount", async () => {
   await assertSucceeds(write(physio, null, { b: 90 }));
 });
 
-test("an assignee fills only their appointment and sees only what is opened", async () => {
+test("an assignee edits only their entry and sees only what is opened", async () => {
   const mail = "guest@example.test";
   await seedItem();
   const goal = root + "/items/g";
@@ -607,7 +680,6 @@ test("an assignee fills only their appointment and sees only what is opened", as
     ),
   );
   const plan = item("admin", {
-    kind: "Načrt",
     category: "Učenje",
     audience: "Družina",
     parent: "g",
@@ -645,7 +717,6 @@ test("an assignee fills only their appointment and sees only what is opened", as
       doc(guest, own),
       stamped({
         ...plan,
-        kind: "Zapis",
         uid: "guest",
         author: "guest",
         details: "Opravljeno",
@@ -684,58 +755,15 @@ test("an assignee fills only their appointment and sees only what is opened", as
   await assertFails(deleteDoc(doc(guest, path)));
 });
 
-test("a permitted assignee proposes an appointment that only the admin decides", async () => {
+test("comments under an assigned entry follow the assignee", async () => {
   const mail = "guest@example.test";
   await seedItem();
-  const own = root + "/items/p";
-  const proposal = item("guest", {
-    kind: "Načrt",
-    status: "Predlog",
-    category: "Terapija",
-    audience: "Družina",
-    assignee: mail,
-  });
-  const send = (extra) =>
-    setDoc(doc(guest, own), stamped({ ...proposal, ...extra }));
-  await assertFails(send({}));
   await bypass((db) =>
-    updateDoc(doc(db, "allowedUsers/" + mail), { propose: true }),
-  );
-  await assertFails(send({ status: "Načrtovan" }));
-  await assertFails(send({ audience: "Vsi" }));
-  await assertFails(send({ assignee: "other@example.test" }));
-  await assertSucceeds(send({}));
-  const fill = () =>
     setDoc(
-      doc(guest, own),
-      stamped({
-        ...proposal,
-        kind: "Zapis",
-        history: revise(proposal, "guest", "guest"),
-      }),
-    );
-  await assertFails(fill());
-  await assertFails(send({ status: "Načrtovan" }));
-  await assertSucceeds(
-    getDocs(
-      query(
-        collection(admin, root + "/items"),
-        where("status", "==", "Predlog"),
-      ),
+      doc(db, root + "/items/p"),
+      stamped(item("admin", { category: "Terapija", assignee: mail })),
     ),
   );
-  await assertSucceeds(
-    setDoc(
-      doc(admin, own),
-      stamped({
-        ...proposal,
-        status: "Načrtovan",
-        audience: "Vsi",
-        history: revise(proposal, "admin", "admin"),
-      }),
-    ),
-  );
-  // Komentar pod terminom vidi tudi dodeljena oseba.
   const comment = item("admin", {
     kind: "Komentar",
     category: "Terapija",
@@ -819,6 +847,8 @@ test("a permitted assignee records new entries with photos and goal progress", a
     updateDoc(doc(db, "allowedUsers/" + mail), { record: true }),
   );
   await assertFails(send({ assignee: "" }));
+  await assertFails(send({ date: shift(iso(), -3) }));
+  await assertFails(send({ kind: "Načrt" }));
   await assertFails(send({ audience: "Družina" }));
   await assertFails(send({}, 90));
   await assertSucceeds(send({}));

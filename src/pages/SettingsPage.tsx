@@ -39,7 +39,7 @@ const tabs = [
   { title: "Moj račun", Icon: SlidersHorizontal, Panel: DisplaySettings },
   { title: "Otroci", Icon: Baby, Panel: ChildSettings },
   { title: "Osebe", Icon: Users, Panel: PeopleSettings },
-  { title: "Kategorije", Icon: Palette, Panel: CategorySettings },
+  { title: "Možnosti", Icon: Palette, Panel: CategorySettings },
   { title: "Podatki", Icon: Database, Panel: BackupSettings },
   { title: "Navodila", Icon: BookOpen, Panel: Guide },
 ];

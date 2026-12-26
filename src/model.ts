@@ -1,7 +1,7 @@
 import { UserError } from "./errors.ts";
 export type Person = {
   name: string;
-  /** Izvajalec ne dodaja zapisov, ampak samo izpolni dodeljene termine. */
+  /** Izvajalec vidi samo svoje zapise in dodaten vpogled, ki mu ga odpreš. */
   role: "Administrator" | "Urednik" | "Bralec" | "Izvajalec";
   children: string[];
   active: boolean;
@@ -12,31 +12,11 @@ export type Person = {
   family?: boolean;
   /** Vidi tuje fotografije zapisov. Brez polja velja da. */
   photos?: boolean;
-  /** Izvajalec lahko predlaga termine, ki jih potrdi administrator. */
-  propose?: boolean;
   /** Izvajalec lahko sam dodaja nove zapise, vezane nanj. */
   record?: boolean;
   /** Dodatna polja v obrazcu. Če ni nastavljeno, odloči oseba sama. */
   advanced?: boolean;
 };
-/** Predlagan termin, ki še čaka na odločitev administratorja. */
-export const isProposal = (x: Item) =>
-  x.kind == "Načrt" && x.status == "Predlog";
-export const isRejected = (x: Item) =>
-  x.kind == "Načrt" && x.status == "Zavrnjen";
-/** Vrednost polja »Dodeli osebi«, dokler nova oseba še ni shranjena. */
-export const NEW_PERSON = "+";
-/** Nova oseba z najmanjšim dostopom: vidi samo svoje termine. */
-export const guestPerson = (name: string, child: string): Person => ({
-  name,
-  relation: "",
-  active: true,
-  children: [child],
-  role: "Izvajalec",
-  categories: [],
-  family: false,
-  photos: false,
-});
 export type Audience = "Vsi" | "Družina";
 export const audienceNames: Record<Audience, string> = {
   Vsi: "Po nastavitvah oseb",
@@ -46,14 +26,44 @@ export const audienceNames: Record<Audience, string> = {
 export const canSee = (
   email: string,
   person: Person,
-  item: Pick<Item, "audience" | "category" | "assignee" | "viewers">,
+  item: Pick<
+    Item,
+    "audience" | "category" | "categories" | "assignee" | "viewers"
+  >,
 ) =>
   person.role == "Administrator" ||
   item.assignee == email ||
   !!item.viewers?.includes(email) ||
   ((person.role != "Izvajalec" || !!person.categories) &&
     (person.family !== false || item.audience == "Vsi") &&
-    (!person.categories || person.categories.includes(item.category)));
+    (!person.categories ||
+      categoriesOf(item).some((c) => person.categories!.includes(c))));
+/** Vse kategorije zapisa. Starejši zapisi imajo samo polje `category`. */
+export const categoriesOf = (x: Pick<Item, "category" | "categories">) =>
+  x.categories?.length ? x.categories : x.category ? [x.category] : [];
+/** Izbrane kategorije; prva ostane v `category` zaradi barve in starih poizvedb. */
+export const withCategories = (ids: string[]) => ({
+  category: ids[0] ?? "",
+  categories: ids,
+});
+/** Minute in število zapisov po kategorijah. Minute se med kategorije razdelijo. */
+export function byCategory(items: Item[]) {
+  const groups = new Map<string, { count: number; minutes: number }>();
+  for (const x of items) {
+    const ids = categoriesOf(x);
+    for (const id of ids) {
+      const group = groups.get(id) ?? { count: 0, minutes: 0 };
+      group.count++;
+      group.minutes += x.minutes / ids.length;
+      groups.set(id, group);
+    }
+  }
+  return [...groups].map(([id, g]) => ({
+    id,
+    count: g.count,
+    minutes: Math.round(g.minutes * 10) / 10,
+  }));
+}
 export type Profile = {
   deleting?: boolean;
   avatar?: import("firebase/firestore").Bytes;
@@ -72,7 +82,18 @@ export type Category = {
 export type Options = {
   categories: Category[];
   max: number;
+  /** Ocene počutja, ki jih ponudi obrazec. Brez polja veljajo privzete. */
+  moods?: Mood[];
 };
+export type Mood = { name: string; face: string };
+export const NO_MOOD = "Ni ocenjeno";
+export const defaultMoods: Mood[] = [
+  { name: "Odlično", face: "😄" },
+  { name: "Dobro", face: "🙂" },
+  { name: "Nevtralno", face: "😐" },
+  { name: "Zahtevno", face: "😕" },
+  { name: "Zelo zahtevno", face: "😣" },
+];
 export type Photo = {
   id: string;
   size: number;
@@ -100,7 +121,13 @@ export type Trashed = {
 /** Predloga vnaprej izpolni obrazec za nov zapis. */
 export type Template = { id: string; name: string } & Pick<
   Item,
-  "title" | "category" | "minutes" | "details" | "notes" | "parent"
+  | "title"
+  | "category"
+  | "categories"
+  | "minutes"
+  | "details"
+  | "notes"
+  | "parent"
 >;
 export type SavedDraft = {
   child: string;
@@ -119,13 +146,15 @@ export type Personal = {
 export type Revision = { when: string; uid: string; by: string; text: string };
 export type Item = {
   kind: "Zapis" | "Načrt" | "Cilj" | "Komentar";
-  /** E-naslov osebe, ki ji je termin dodeljen. */
+  /** E-naslov osebe, na katero je zapis vezan. */
   assignee?: string;
   /** Osebe, ki jim je administrator odprl vpogled v ta zapis. */
   viewers?: string[];
   date: string;
   title: string;
   category: string;
+  /** Vse izbrane kategorije. Prva je enaka `category`. */
+  categories?: string[];
   time: string;
   minutes: number;
   mood: string;
@@ -174,14 +203,6 @@ export const monday = (s: string) =>
 export const fmt = (s: string) =>
   new Date(s).toLocaleDateString("sl-SI", { timeZone: "Europe/Ljubljana" });
 export const total = (a: Item[]) => a.reduce((n, x) => n + x.minutes, 0);
-export const moods = [
-  "Ni ocenjeno",
-  "Odlično",
-  "Dobro",
-  "Nevtralno",
-  "Zahtevno",
-  "Zelo zahtevno",
-];
 export const defaults: Options = {
   max: 250000,
   categories:
@@ -210,7 +231,8 @@ export function revise(old: Item, uid: string, by: string): Item["history"] {
     ["Napredek", old.kind == "Cilj" ? old.progress + " % · " + old.status : ""],
     ["Dodani napredek cilja", old.gain ? old.gain + " %" : ""],
     ["Minute", old.minutes || ""],
-    ["Počutje", old.mood == moods[0] ? "" : old.mood],
+    ["Počutje", old.mood == NO_MOOD ? "" : old.mood],
+    ["Kategorije", old.categories?.join(", ") ?? ""],
     ["Opis", old.details],
     ["Opažanja", old.notes],
     ["Odziv", old.response],
@@ -258,7 +280,7 @@ export function goalSeries(goal: Item, id: string, entries: Item[]) {
   });
   return { start, points };
 }
-/** Načrt v bazi ostaja zaradi starejših vnosov, v aplikaciji je to termin. */
+/** Načrt so termini iz starejših različic. Aplikacija jih ne prikazuje več. */
 export const kindNames: Record<Item["kind"], string> = {
   Zapis: "Zapis",
   Načrt: "Termin",
@@ -273,8 +295,8 @@ export function blank(kind: Item["kind"], date = iso()): Item {
     title: "",
     category: "",
     time: "",
-    minutes: 0,
-    mood: moods[0],
+    minutes: kind == "Zapis" ? 60 : 0,
+    mood: NO_MOOD,
     details: "",
     notes: "",
     response: "",
@@ -317,7 +339,7 @@ export function seed() {
       time: i % 2 ? "09:30" : "16:00",
       author: i % 3 ? "Ana Novak" : "Luka Kralj",
       uid: "demo",
-      mood: moods[1 + (i % 3)],
+      mood: defaultMoods[i % 3].name,
       parent: j ? "" : "goal",
       details: j
         ? ""
@@ -331,12 +353,6 @@ export function seed() {
     progress: 65,
     status: "V izvajanju",
     uid: "demo",
-  };
-  items.plan = {
-    ...items.a2,
-    kind: "Načrt",
-    date: shift(iso(), 1),
-    title: "Izdelava voščilnic",
   };
   items.comment = {
     ...blank("Komentar"),

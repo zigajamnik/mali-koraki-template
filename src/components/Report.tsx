@@ -1,4 +1,6 @@
 import {
+  byCategory,
+  categoriesOf,
   fmt,
   iso,
   milestonesOf,
@@ -28,19 +30,15 @@ export function Report({
   rows: [string, Item][];
   goals: [string, Item][];
   categories: Category[];
-  categoryName: (item: Item) => string;
+  categoryName: (id: string) => string;
   pictures: boolean;
   path: string;
 }) {
   const items = rows.map(([, x]) => x);
-  const summary = [...new Set(items.map((x) => x.category))].map((id) => {
-    const group = items.filter((x) => x.category == id);
-    return {
-      name: categories.find((c) => c.id == id)?.name ?? id,
-      count: group.length,
-      minutes: total(group),
-    };
-  });
+  const summary = byCategory(items).map((g) => ({
+    ...g,
+    name: categories.find((c) => c.id == g.id)?.name ?? g.id,
+  }));
   return (
     <div className="report">
       <h1>Poročilo o napredku · {child}</h1>
@@ -116,7 +114,7 @@ export function Report({
             {[
               (fmt(x.date) + " " + x.time).trim(),
               x.author,
-              categoryName(x),
+              categoriesOf(x).map(categoryName).join(", "),
               x.minutes && x.minutes + " min",
               x.mood != "Ni ocenjeno" && x.mood,
             ]

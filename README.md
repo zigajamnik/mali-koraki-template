@@ -27,7 +27,7 @@ Predloga vsebuje izvorno kodo, ikone, pravila in indekse Firestore, teste ter po
 | --- | --- |
 | Barve, pisave in postavitev | [src/style.css](src/style.css) |
 | Prijava | [src/main.tsx](src/main.tsx) |
-| Navigacija, pregled in koledar | [src/Diary.tsx](src/Diary.tsx) |
+| Navigacija, pregled in koledar zapisov | [src/Diary.tsx](src/Diary.tsx) |
 | Statistika in nastavitve | [src/pages/](src/pages/) |
 | Kartice, obrazci, odzivi in vabila | [src/components/](src/components/) |
 | Privzete kategorije in izmišljeni primeri | [src/model.ts](src/model.ts) |

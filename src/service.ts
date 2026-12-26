@@ -5,7 +5,6 @@ import {
   browserPopupRedirectResolver,
   GoogleAuthProvider,
   signInWithPopup,
-  reauthenticateWithPopup,
   signOut,
 } from "firebase/auth";
 import {
@@ -34,7 +33,6 @@ import {
   runTransaction,
 } from "firebase/firestore";
 import {
-  isProposal,
   seed,
   demoPerson,
   defaults,
@@ -154,23 +152,6 @@ export async function login() {
   touch();
   rememberIdle("30");
   return { uid: user.uid, email: user.email!.toLowerCase() };
-}
-/** Kratkotrajen žeton za branje koledarja prijavljene osebe. Nikamor se ne shrani. */
-export async function calendarToken() {
-  const user = auth!.currentUser!;
-  const provider = new GoogleAuthProvider();
-  provider.addScope("https://www.googleapis.com/auth/calendar.readonly");
-  provider.setCustomParameters({ login_hint: user.email! });
-  try {
-    const result = await reauthenticateWithPopup(user, provider);
-    return GoogleAuthProvider.credentialFromResult(result)!.accessToken!;
-  } catch (reason) {
-    if ((reason as { code?: string }).code == "auth/user-mismatch")
-      throw new UserError(
-        "Izberite isti Google račun, s katerim ste prijavljeni.",
-      );
-    throw reason;
-  }
 }
 export function observe(email: string, cb: (p?: Person) => void) {
   const path = "allowedUsers/" + email;
@@ -443,6 +424,7 @@ export async function savePersonal(uid: string, values: Personal) {
 export type Labels = List<{
   audience: Audience;
   category?: string;
+  categories?: string[];
   /** Komentar vidi tudi oseba, ki ji je zapis dodeljen. */
   assignee?: string;
 }>;
@@ -525,35 +507,6 @@ export async function saveItem(
       else tx.delete(doc(store, key));
   });
 }
-/** Vsi čakajoči predlogi terminov, tudi daleč v prihodnosti. */
-export function watchProposals(
-  path: string,
-  cb: (rows: List<Item>) => void,
-  fail: (reason: unknown) => void,
-) {
-  if (!db) {
-    void list<Item>(path).then((rows) =>
-      cb(
-        Object.fromEntries(
-          Object.entries(rows).filter(([, x]) => isProposal(x)),
-        ),
-      ),
-    );
-    return () => {};
-  }
-  return onSnapshot(
-    query(collection(db, path), where("status", "==", "Predlog")),
-    (s) =>
-      cb(
-        Object.fromEntries(
-          s.docs
-            .map((d) => [d.id, d.data() as Item] as const)
-            .filter(([, x]) => isProposal(x)),
-        ),
-      ),
-    fail,
-  );
-}
 /** Nastavi ali odstrani lasten odziv, ne da bi se dotaknil preostalega zapisa. */
 export async function react(path: string, uid: string, reaction?: Reaction) {
   if (!db) {
@@ -611,6 +564,7 @@ export async function snapshot(images: boolean) {
     rows["settings/main"] = {
       max: settings.max,
       categories: settings.categories,
+      ...(settings.moods && { moods: settings.moods }),
     };
   for (const child of await add("children")) {
     const profile = rows["children/" + child];
@@ -693,7 +647,11 @@ export async function compareBackup(file: File, password: string) {
       v.audience ??= "Družina";
       const parent =
         v.kind == "Komentar" && rows[k.replace(/[^/]+$/, "") + v.parent];
-      if (parent) v.category = parent.category;
+      if (parent) {
+        v.category = parent.category;
+        if (parent.categories) v.categories = parent.categories;
+        else delete v.categories;
+      }
     }
     if (/^children\/[\w-]+$/.test(k)) {
       if (
@@ -775,14 +733,21 @@ export type Preferences = {
 };
 type Receive = (rows: List<Item>) => void;
 type Fail = (reason: unknown) => void;
-/** Oseba skupaj z e-naslovom, po katerem ji pripadajo dodeljeni termini. */
+/** Oseba skupaj z e-naslovom, po katerem ji pripadajo njeni zapisi. */
 export type Viewer = Person & { email: string };
 function categoryScopes(person: Viewer): QueryConstraint[][] {
   const visible =
     person.family === false ? [where("audience", "==", "Vsi")] : [];
-  return person.categories
-    ? person.categories.map((id) => [where("category", "==", id), ...visible])
-    : [visible];
+  if (!person.categories) return [visible];
+  const ids = person.categories;
+  return [
+    ...ids.map((id) => [where("category", "==", id), ...visible]),
+    // Zapisi, ki imajo dovoljeno kategorijo med dodatnimi.
+    ...Array.from({ length: Math.ceil(ids.length / 30) }, (_, i) => [
+      where("categories", "array-contains-any", ids.slice(i * 30, i * 30 + 30)),
+      ...visible,
+    ]),
+  ];
 }
 /**
  * Pravila zavrnejo poizvedbo, ki bi lahko vrnila nedovoljen zapis. Zato ima
@@ -914,6 +879,72 @@ export async function linkedTo(path: string, person: Viewer, goal: string) {
   );
   return pages.flatMap((page) => page.docs.map((d) => d.data() as Item));
 }
+/** Naslovi preteklih zapisov, najnovejši najprej. */
+export async function titles(path: string, person: Viewer) {
+  const store = db;
+  const rows = !store
+    ? Object.values(await list<Item>(path, undefined, "Zapis"))
+    : (
+        await Promise.all(
+          scopes(person).map((scope) =>
+            getDocsFromServer(
+              query(
+                collection(store, path),
+                where("kind", "==", "Zapis"),
+                ...scope,
+              ),
+            ),
+          ),
+        )
+      ).flatMap((page) => page.docs.map((d) => d.data() as Item));
+  return [
+    ...new Set(
+      rows.sort((a, b) => b.date.localeCompare(a.date)).map((x) => x.title),
+    ),
+  ];
+}
+/**
+ * Termini iz starejših različic s svojimi komentarji, tudi tisti v košu.
+ * Vrne poti dokumentov, ki jih je mogoče trajno izbrisati.
+ */
+export async function oldTerms() {
+  const found: string[] = [];
+  let terms = 0;
+  for (const child of Object.keys(await list("children"))) {
+    const root = "children/" + child;
+    const items = await list<Item>(root + "/items");
+    const trash = await list<Trashed>(root + "/trash");
+    const old = new Set(
+      Object.keys(items).filter((id) => items[id].kind == "Načrt"),
+    );
+    for (const [id, t] of Object.entries(trash))
+      if (t.entry.kind == "Načrt") {
+        old.add(id);
+        found.push(root + "/trash/" + id);
+        terms++;
+      }
+    for (const [id, item] of Object.entries(items))
+      if (item.kind == "Načrt") {
+        found.push(root + "/items/" + id);
+        terms++;
+      } else if (item.kind == "Komentar" && old.has(item.parent))
+        found.push(root + "/items/" + id);
+  }
+  return { terms, paths: found };
+}
+export async function deletePaths(paths: string[]) {
+  requireConnection();
+  if (!db) {
+    for (const path of paths) delete memory[path];
+    return;
+  }
+  const store = db;
+  for (let i = 0; i < paths.length; i += 10) {
+    const batch = writeBatch(store);
+    for (const path of paths.slice(i, i + 10)) batch.delete(doc(store, path));
+    await batch.commit();
+  }
+}
 /** Poti zapisov iz starejših različic, ki še nimajo oznake vidnosti. */
 export async function unlabelled() {
   const found: string[] = [];
@@ -955,13 +986,20 @@ export async function alignComments() {
       const audience =
         parent?.audience == "Vsi" && item.audience == "Vsi" ? "Vsi" : "Družina";
       const category = parent?.category ?? item.category;
+      const categories = parent?.categories;
       const assignee = parent?.assignee ?? "";
       if (
         category != item.category ||
+        String(categories ?? "") != String(item.categories ?? "") ||
         assignee != (item.assignee ?? "") ||
         (item.audience ?? "Družina") != audience
       )
-        labels[path + "/" + id] = { audience, category, assignee };
+        labels[path + "/" + id] = {
+          audience,
+          category,
+          ...(categories && { categories }),
+          assignee,
+        };
     }
   }
   await label(labels);

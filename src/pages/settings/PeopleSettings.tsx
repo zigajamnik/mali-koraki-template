@@ -9,7 +9,7 @@ import type { SettingsProps } from "../SettingsPage";
 const roles: [Person["role"], string][] = [
   ["Bralec", "Bralec – bere, komentira in se odziva"],
   ["Urednik", "Urednik – tudi piše v dnevnik"],
-  ["Izvajalec", "Izvajalec – vidi in izpolnjuje svoje termine"],
+  ["Izvajalec", "Izvajalec – vidi svoje zapise"],
   ["Administrator", "Administrator – vidi in ureja vse"],
 ];
 export function PeopleSettings({
@@ -28,7 +28,7 @@ export function PeopleSettings({
   function access(person: Person) {
     if (person.role == "Administrator") return "Vidi vse";
     if (person.role == "Izvajalec" && !person.categories?.length)
-      return "Samo dodeljeni termini";
+      return "Samo svoji zapisi";
     const children = person.children
       .map((id) => profiles[id]?.name)
       .filter(Boolean);
@@ -72,7 +72,6 @@ export function PeopleSettings({
             children: data.getAll("kid"),
             role,
             ...(!everything && { categories }),
-            ...(guest && data.has("propose") && { propose: true }),
             ...(guest && data.has("record") && { record: true }),
             ...(data.get("advanced") && {
               advanced: data.get("advanced") == "open",
@@ -199,7 +198,6 @@ export function PeopleSettings({
         <div className="wide for-guests">
           <div className="chips">
             {check("record", "Lahko dodaja nove zapise", !!person?.record)}
-            {check("propose", "Lahko predlaga termine", !!person?.propose)}
           </div>
         </div>
         <fieldset className="wide">
