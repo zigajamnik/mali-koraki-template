@@ -606,7 +606,7 @@ export function Diary({
     for (const photo of previous?.photos || [])
       if (!next.photos.some((p) => p.id == photo.id))
         images[path + "/images/" + photo.id] = null;
-    if (proposer && !previous) {
+    if (proposer && !previous && next.kind == "Načrt") {
       next.status = "Predlog";
       next.assignee = email;
       next.audience = "Družina";
@@ -1357,7 +1357,9 @@ export function Diary({
             advanced={me.advanced ?? preferences.advanced}
             {...{ admin, busy, message }}
             filling={fills(draft.previous)}
-            proposing={proposer && !draft.previous}
+            proposing={
+              proposer && !draft.previous && draft.item.kind == "Načrt"
+            }
             assignees={Object.entries(people)
               .filter(
                 ([, p]) =>

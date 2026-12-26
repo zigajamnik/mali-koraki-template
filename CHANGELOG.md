@@ -1,5 +1,10 @@
 # Spremembe
 
+## 0.11.1
+
+- Izvajalec z dovoljenjem za predlaganje termina pri »Nov zapis« spet dobi obrazec za zapis.
+- »Več podatkov« je na voljo tudi pri predlogu termina.
+
 ## 0.11.0
 
 - Obnova iz ZIP poteka v enem oknu s primerjavo prej in potem.

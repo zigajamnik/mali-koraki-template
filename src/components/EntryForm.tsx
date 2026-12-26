@@ -391,47 +391,45 @@ export function EntryForm({
                 )}
               </>
             )}
-            {!proposing && (
-              <details open={advanced}>
-                <summary>
-                  Več podatkov
-                  {draft.kind == "Zapis" &&
-                    " · " + (draft.date == iso() ? "danes" : fmt(draft.date))}
-                  {draft.minutes > 0 && " · " + draft.minutes + " min"}
-                </summary>
+            <details open={advanced}>
+              <summary>
+                Več podatkov
                 {draft.kind == "Zapis" &&
-                  !filling &&
-                  field("date", "Datum", "date")}
-                {draft.kind == "Zapis" &&
-                  !filling &&
-                  field("time", "Čas", "time")}
-                {draft.kind == "Zapis" &&
-                  !filling &&
-                  field("minutes", "Minute", "number")}
-                <fieldset>
-                  <legend>Počutje</legend>
-                  <div className="picks">
-                    {moods.map((mood, i) => (
-                      <label key={mood} className="pick">
-                        <input
-                          type="radio"
-                          name="mood"
-                          checked={draft.mood == mood}
-                          onChange={() => change({ mood })}
-                        />
-                        <i>{faces[i]}</i>
-                        {mood}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                {area("notes", "Opažanja")}
-                {area("response", "Odziv otroka")}
-                {area("good", "Kaj je šlo dobro")}
-                {area("hard", "Izzivi")}
-                {area("next", "Predlog za naslednjič")}
-              </details>
-            )}
+                  " · " + (draft.date == iso() ? "danes" : fmt(draft.date))}
+                {draft.minutes > 0 && " · " + draft.minutes + " min"}
+              </summary>
+              {draft.kind == "Zapis" &&
+                !filling &&
+                field("date", "Datum", "date")}
+              {draft.kind == "Zapis" &&
+                !filling &&
+                field("time", "Čas", "time")}
+              {draft.kind == "Zapis" &&
+                !filling &&
+                field("minutes", "Minute", "number")}
+              <fieldset>
+                <legend>Počutje</legend>
+                <div className="picks">
+                  {moods.map((mood, i) => (
+                    <label key={mood} className="pick">
+                      <input
+                        type="radio"
+                        name="mood"
+                        checked={draft.mood == mood}
+                        onChange={() => change({ mood })}
+                      />
+                      <i>{faces[i]}</i>
+                      {mood}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              {area("notes", "Opažanja")}
+              {area("response", "Odziv otroka")}
+              {area("good", "Kaj je šlo dobro")}
+              {area("hard", "Izzivi")}
+              {area("next", "Predlog za naslednjič")}
+            </details>
           </>
         )}
         {admin && (
