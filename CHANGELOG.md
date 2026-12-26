@@ -1,5 +1,13 @@
 # Spremembe
 
+## 0.9.1
+
+- »Več podatkov« je v obrazcu vedno zložen. Nastavitev za samodejno odpiranje je odstranjena.
+
+## 0.9.0
+
+- Obnova iz ZIP najprej pokaže razlike. Izbrane dokumente doda ali prepiše.
+
 ## 0.8.0
 
 Pravila Firestore posodobite pred aplikacijo.

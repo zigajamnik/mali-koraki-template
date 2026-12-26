@@ -1,3 +1,4 @@
+import { compare } from "../src/restore.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shift, monday, total, seed, goalSeries } from "../src/model.ts";
@@ -64,4 +65,41 @@ test("calendar events are read from every calendar and page", async () => {
   );
   assert.deepEqual(events[1].guests, [{ email: "nina@x.si", name: "Nina" }]);
   assert.equal(events[1].details, "Kraj: Celje\nVaje & igra");
+});
+
+test("backup comparison lists additions, overwrites and untouched documents", () => {
+  const child = "children/k",
+    a = child + "/items/a";
+  const backup = {
+    [child]: { name: "K" },
+    [a]: { kind: "Zapis", title: "Staro", date: "2026-01-01", photos: [] },
+    [child + "/items/b"]: { kind: "Zapis", title: "B", date: "2026-01-02" },
+  };
+  const current = {
+    [child]: { name: "K", description: "" },
+    [a]: {
+      kind: "Zapis",
+      title: "Novo",
+      date: "2026-01-01",
+      photos: [],
+      history: ["x"],
+      reactions: { u: {} },
+    },
+    [child + "/items/c"]: { kind: "Zapis", title: "C", date: "2026-01-03" },
+  };
+  const { changes, extra } = compare(backup, current, new Set());
+  assert.deepEqual(
+    changes.map((c) => [c.key, c.action]),
+    [
+      [a, "update"],
+      [child + "/items/b", "add"],
+    ],
+  );
+  assert.deepEqual(changes[0].fields, [
+    { label: "Naslov", now: "Novo", next: "Staro" },
+  ]);
+  assert.deepEqual(
+    extra.map((x) => x.key),
+    [child + "/items/c"],
+  );
 });

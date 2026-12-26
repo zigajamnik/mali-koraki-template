@@ -2139,3 +2139,21 @@ article.proposals {
   font-weight: 400;
   cursor: default;
 }
+.restore ul {
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.restore > ul {
+  max-height: 420px;
+  overflow: auto;
+  padding-left: 0;
+  list-style: none;
+}
+.restore > ul > li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.restore ins {
+  text-decoration: none;
+  font-weight: 600;
+}

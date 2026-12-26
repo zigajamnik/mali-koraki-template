@@ -132,26 +132,25 @@ try {
     .first()
     .click();
   await p.getByText("Poskus", { exact: true }).waitFor({ state: "hidden" });
-  await click("Nastavitve");
-  await tab("Podatki");
-  await pass();
+  const zip = p.locator("input[accept='.zip']");
+  const compare = async () => {
+    await click("Nastavitve");
+    await tab("Podatki");
+    await pass();
+    await zip.setInputFiles(".local/demo.zip");
+    await click("Primerjaj s trenutnim stanjem");
+    // Odšifriranje arhiva lahko traja dlje od privzetega roka.
+    await p.locator(".restore").waitFor({ timeout: 20000 });
+  };
+  await compare();
+  await p.locator(".restore li", { hasText: "Poskus" }).first().waitFor();
   p.once("dialog", (d) => d.accept());
-  await p.locator("input[accept='.zip']").setInputFiles(".local/demo.zip");
-  // Odšifriranje arhiva lahko traja dlje od privzetega roka.
-  await p.getByText("Končano").waitFor({ timeout: 20000 });
+  await p.getByRole("button", { name: /Potrdi izbrano/ }).click();
+  await p.locator(".restore").waitFor({ state: "hidden" });
   await click("Dnevnik");
   await p.getByText("Poskus", { exact: true }).waitFor();
-  await click("Nastavitve");
-  await tab("Podatki");
-  await pass();
-  let checked = false;
-  p.once("dialog", async (d) => {
-    checked = d.message().includes("že obstajajo");
-    await d.accept();
-  });
-  await p.locator("input[accept='.zip']").setInputFiles(".local/demo.zip");
-  await p.waitForTimeout(1000);
-  assert(checked);
+  await compare();
+  await p.getByText("Vse iz kopije je že enako v bazi.").waitFor();
   await tab("Osebe");
   await p.locator("summary", { hasText: "Nova oseba" }).click();
   const person = p

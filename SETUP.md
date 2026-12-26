@@ -1,5 +1,20 @@
 # Lastna namestitev Mali koraki
 
+Koda iz GitHuba sama ne deluje kot tvoj dnevnik. Vsaka družina potrebuje **svoj Firebase projekt**, v katerem so prijava, podatki in fotografije. Kratek pregled, vse je opisano spodaj:
+
+| Kaj | Kje | Razdelek |
+| --- | --- | --- |
+| Lasten projekt z dobro izbranim Project ID | Firebase Console | 2 |
+| Prijava z Googlom in dovoljene domene | Authentication | 2 |
+| Baza Firestore | Firestore Database | 2 |
+| Konfiguracija spletne aplikacije v kodi | `.env.local` in GitHub Variables | 3 in 7 |
+| Varnostna pravila in indeksi | `firebase deploy` | 4 |
+| Prvi administrator | ročno v Firestore | 5 |
+| Objava strani | GitHub Pages | 7 |
+| Ime aplikacije v Googlovih oknih in e-pošti | Google Auth Platform | neobvezno, 8 |
+
+**Pomembno:** brez koraka 4 aplikacija nima pravil in ne deluje. Enako po vsaki posodobitvi, ki spremeni pravila (razdelek 9).
+
 ## 1. Pripravi računalnik
 
 Namesti [Node.js 24 LTS](https://nodejs.org/), [Git](https://git-scm.com/) in za emulator Firestore [JDK 25](https://adoptium.net/). Preveri z `node -v`, `npm -v`, `git --version` in `java -version`. Če PowerShell zavrača skripte, uporabi `npm.cmd` in `npx.cmd` namesto npm in npx.
@@ -8,7 +23,7 @@ Za kopiranje projekta sledi [README](README.md). Vse ukaze zaženi v mapi, kjer 
 
 ## 2. Ustvari svoj Firebase
 
-1. V [Firebase Console](https://console.firebase.google.com/) ustvari nov namenski projekt. Ostani na brezplačnem paketu Spark. Analytics lahko izključiš. Kartice ne potrebuješ.
+1. V [Firebase Console](https://console.firebase.google.com/) ustvari nov namenski projekt. **Pred potrditvijo uredi Project ID** pod imenom projekta, na primer `mali-koraki-novak`. Pozneje ga ni mogoče spremeniti, uporabniki pa ga vidijo v prijavnem oknu in v Googlovih e-poštnih obvestilih kot `ID.firebaseapp.com`. Samodejno dodana številka (npr. `mali-koraki-1a2b3`) tam ostane za vedno. Ostani na brezplačnem paketu Spark. Analytics lahko izključiš. Kartice ne potrebuješ.
 2. Odpri Project settings → General. Zapiši **Project ID**. V ukazih spodaj nadomesti ID_PROJEKTA s tem nizom. Ime projekta in številka projekta sta druga podatka.
 3. Pod Your apps izberi Add app → Web (ikona </>), poimenuj aplikacijo in potrdi Register app. Firebase Hosting pusti izključen. Knjižnica Firebase je že v projektu.
 4. Authentication → Get started → Sign-in method → Google → Enable. Izberi Project support email in shrani. V Authentication → Settings → Authorized domains dodaj localhost, 127.0.0.1 in IME.github.io. IME nadomesti s svojim GitHub imenom. Pred preklopom na lastno domeno dodaj tudi njen točen naslov med Authorized domains in v GitHub Pages ob veljavnem certifikatu omogoči Enforce HTTPS. Vpiši samo gostitelja brez https in poti.
@@ -66,7 +81,7 @@ Ponovno zaženi `npm run dev`. Prijavi se z istim naslovom in v Nastavitvah prev
 1. V Nastavitvah najprej shranite kategorije in največjo velikost fotografije. S tem nastane settings/main, ki ga zahtevajo pravila za slike. Dodajte izmišljena otroka. Pri uporabnikih vnesite ime, naslov, odnos, vlogo in označite en profil. Povabilo pomeni vpis med dovoljene naslove. Po shranjevanju izberite Odpri v e-pošti in potrdite pošiljanje. Za ponovno vabilo kliknite Pripravi vabilo.
 2. V ločenih brskalnikih preverite prijavo administratorja, bralca, urednika in nepovabljenega. Preverite drugi profil, tuje zapise, odvzem pravic in odjavo. Za samodejni preizkus demonstracije brez .env.local zaženite npx playwright install chromium in ob aktivnem razvojnem strežniku na vratih 5173 še node tests/browser.mjs.
 3. V Firestore → Usage spremljajte dnevne operacije, velikost in prenos. [Omejitve](https://firebase.google.com/docs/firestore/quotas) so 1 GiB, dnevno 50.000 branj, 20.000 zapisov in 20.000 izbrisov ter 10 GiB izhodnega prenosa mesečno. Ocena v aplikaciji izpušča indekse. Pregled prostora in kopija bereta vse profile, kopija tudi slike.
-4. Nastavitve → Prostor in varnostne kopije → izberite dolgo enkratno geslo in prenesite ZIP. Geslo hranite ločeno. Preverite prenos. Ob obnovi vnesite isto geslo in izberite datoteko. Pred dodajanjem preverite število manjkajočih dokumentov. Dostopov kopija ne prenaša.
+4. Nastavitve → Podatki → izberite dolgo enkratno geslo in prenesite ZIP. Geslo hranite ločeno. Preverite prenos. Ob obnovi vnesite isto geslo in izberite datoteko ter Primerjaj s trenutnim stanjem. Preglejte razlike in potrdite izbrane. Obnova nič ne briše. Dostopov kopija ne prenaša.
 
 ### Uvoz iz Google koledarja (neobvezno)
 
@@ -84,6 +99,27 @@ Ponovno zaženi `npm run dev`. Prijavi se z istim naslovom in v Nastavitvah prev
 6. Spremembe kode shrani v lasten repozitorij in ponovno zaženi Run workflow. Spremembe nastavitev Variables zahtevajo novo gradnjo. Za lokalno preverjanje produkcijske gradnje uporabi `npm run build` in `npx vite preview`.
 
 Za ločeno zasebno izvorno kodo in javni repozitorij za statične datoteke pripravi drugi repozitorij z vejo main, datoteko .nojekyll in Pages iz korena main. Samo pri tej postavitvi nastavi PAGES_REPOSITORY na IME/JAVNI_REPO in skrivnost PAGES_PUSH_TOKEN z dovoljenjem Contents Read and write samo za ciljni repozitorij. Za ročno objavo na Windows lahko uporabiš tudi `./publish.ps1 -Repository IME/JAVNI_REPO` z nastavljeno .env.production.local.
+
+## 8. Ime aplikacije v Googlovih oknih in e-pošti (neobvezno)
+
+Po prijavi ali uvozu iz koledarja Google uporabniku pošlje sporočilo, na primer »Aplikaciji ID.firebaseapp.com je bil odobren dostop do povezanega Google Računa«. To je običajno obvestilo in ne pomeni napake.
+
+Preimenovanje Firebase projekta (Project name) tega **ne** spremeni. Na voljo so tri stopnje:
+
+1. **Ime aplikacije.** V [Google Auth Platform → Branding](https://console.cloud.google.com/auth/branding) izberi svoj projekt in vpiši App name (npr. Mali koraki), User support email in logotip. Preveri tudi Firebase Console → Project settings → General → Public-facing name. Po Googlovih pravilih se ime in logotip uporabnikom pokažeta šele po **preverjanju znamke** (brand verification). Dokler ni opravljeno, Google običajno pokaže domeno.
+2. **Preverjanje znamke.** Potrebuješ lastno domeno, potrjeno v Google Search Console, javno domačo stran aplikacije in stran s pravilnikom o zasebnosti na tej domeni. Oboje vpišeš v Branding in oddaš v preverjanje. Aplikacija teh dveh strani ne vsebuje, pripraviti ju moraš sam.
+3. **Lastna domena za prijavo.** Namesto `ID.firebaseapp.com` se lahko uporabi na primer `prijava.tvojadomena.si`. Domeno povežeš v Firebase Hosting istega projekta, jo dodaš v Authentication → Authorized domains, v OAuth odjemalcu (Google Cloud → Clients) dodaš `https://prijava.tvojadomena.si/__/auth/handler` med Authorized redirect URIs in v `VITE_FIREBASE_CONFIG` spremeniš `authDomain`. Nato znova zgradi in objavi aplikacijo. Glej [navodila Firebase](https://firebase.google.com/docs/auth/web/redirect-best-practices). Prijavo po spremembi preizkusi v zasebnem oknu.
+
+Za družinsko rabo z nekaj znanimi osebami je najpreprosteje, da izbereš lep Project ID (razdelek 2) in uporabnike opozoriš, da je sporočilo pričakovano.
+
+## 9. Posodobitev na novo različico
+
+Repozitorij, ustvarjen iz predloge, se ne posodablja sam.
+
+1. Prenesi novo kodo iz predloge (Code → Download ZIP) in z njo prepiši datoteke v svojem repozitoriju. Svojih datotek `.env.local`, `.env.production.local` in `.firebaserc` ne briši.
+2. Preberi [CHANGELOG](CHANGELOG.md). Če piše, da je treba posodobiti pravila, **najprej** namesti pravila in indekse (razdelek 4).
+3. Shrani spremembe v svoj repozitorij in zaženi Run workflow (razdelek 7).
+4. Trenutna različica je v aplikaciji izpisana pod »Odjava«.
 
 ## Odpravljanje težav
 

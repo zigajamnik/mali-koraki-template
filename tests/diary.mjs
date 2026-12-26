@@ -23,7 +23,7 @@ import {
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { blank, revise } from "../src/model.ts";
-import { restoreGroups } from "../src/restore.ts";
+import { overwrite, restoreGroups } from "../src/restore.ts";
 
 let env, admin, editor, other, reader, stranger, teacher, physio, guest;
 const root = "children/k";
@@ -318,6 +318,22 @@ test("backup restores into an empty database", async () => {
     );
   for (const key of Object.keys(all))
     assert((await getDoc(doc(admin, key))).exists(), key);
+});
+
+test("administrator can overwrite an entry from a backup", async () => {
+  const current = item("editor", {
+    title: "Novo",
+    history: ["stari vnos"],
+    reactions: { reader: { emoji: "❤️", name: "reader" } },
+  });
+  await seedItem(current);
+  const next = overwrite(
+    path,
+    item("editor", { title: "Iz kopije" }),
+    current,
+    (old) => revise(old, "admin", "admin"),
+  );
+  await assertSucceeds(setDoc(doc(admin, path), stamped(next)));
 });
 
 test("limited members see only shared entries and no foreign photos", async () => {

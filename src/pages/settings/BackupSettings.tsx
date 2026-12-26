@@ -1,17 +1,22 @@
 import { useState } from "react";
 import * as api from "../../service";
 import { Storage } from "../../components/Storage";
+import { RestorePreview } from "../../components/RestorePreview";
 import type { SettingsProps } from "../SettingsPage";
 
-export function BackupSettings({ busy, act }: SettingsProps) {
+type Loaded = Awaited<ReturnType<typeof api.compareBackup>>;
+
+export function BackupSettings({ busy, act, me, uid }: SettingsProps) {
   const [password, setPassword] = useState("");
+  const [file, setFile] = useState<File>();
+  const [loaded, setLoaded] = useState<Loaded>();
   const last = Number(localStorage.getItem("backup-date"));
   const ready = password.length >= 12 && !busy;
-  const run = (task: () => Promise<unknown>) =>
+  const run = (task: () => Promise<unknown>, done?: string) =>
     act(async () => {
       await task();
       setPassword("");
-    });
+    }, done);
   return (
     <>
       <article>
@@ -57,15 +62,43 @@ export function BackupSettings({ busy, act }: SettingsProps) {
             <input
               type="file"
               accept=".zip"
-              disabled={!ready}
+              disabled={busy}
               onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) run(() => api.restore(file, password));
+                setFile(e.target.files?.[0]);
+                setLoaded(undefined);
               }}
             />
+            <small>
+              Najprej se pokažejo razlike. Brez potrditve se nič ne spremeni.
+            </small>
           </label>
+          <div>
+            <button
+              disabled={!ready || !file}
+              onClick={() =>
+                run(async () => {
+                  setLoaded(undefined);
+                  setLoaded(await api.compareBackup(file!, password));
+                }, "Primerjava je pripravljena")
+              }
+            >
+              Primerjaj s trenutnim stanjem
+            </button>
+          </div>
         </div>
+        {loaded && (
+          <RestorePreview
+            {...loaded}
+            busy={busy}
+            cancel={() => setLoaded(undefined)}
+            apply={(changes) =>
+              act(async () => {
+                await api.applyBackup(loaded.rows, changes, uid, me.name);
+                setLoaded(undefined);
+              }, "Končano. Za prikaz vseh sprememb osvežite stran.")
+            }
+          />
+        )}
       </article>
     </>
   );

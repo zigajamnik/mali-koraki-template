@@ -10,6 +10,7 @@ import {
 } from "firebase/auth";
 import {
   getFirestore,
+  deleteDoc,
   collection,
   doc,
   getDocFromServer,
@@ -48,9 +49,16 @@ import {
   compress,
   clampProgress,
   gainFor,
+  revise,
 } from "./model";
 import { UserError } from "./errors";
-import { restoreGroups } from "./restore";
+import {
+  compare,
+  overwrite,
+  restoreGroups,
+  type Change,
+  type Rows,
+} from "./restore";
 const config = import.meta.env.VITE_FIREBASE_CONFIG;
 const app = config ? initializeApp(JSON.parse(config)) : null;
 const auth =
@@ -632,7 +640,8 @@ export async function backup(password: string) {
   download(await writer.close(), "mali-koraki.zip");
   localStorage.setItem("backup-date", String(Date.now()));
 }
-export async function restore(file: File, password: string) {
+/** Prebere kopijo in jo primerja s trenutnim stanjem. Ničesar ne zapiše. */
+export async function compareBackup(file: File, password: string) {
   const invalid = () => new UserError("Datoteka ni veljavna kopija dnevnika.");
   const { ZipReader, BlobReader, TextWriter } = await import("@zip.js/zip.js");
   const reader = new ZipReader(new BlobReader(file));
@@ -655,7 +664,6 @@ export async function restore(file: File, password: string) {
   const { rows, version } = JSON.parse(text);
   await reader.close();
   if (version !== 1 || !rows) throw invalid();
-  const missing: List<DocumentData> = {};
   for (const [k, v] of Object.entries(rows as List<DocumentData>)) {
     if (
       !/^(settings\/main|children\/[\w-]+(\/items\/[\w-]+(\/images\/[\w-]+)?)?)$/.test(
@@ -665,14 +673,13 @@ export async function restore(file: File, password: string) {
     )
       throw invalid();
     if (k.includes("/images/")) {
-      v.data = Bytes.fromBase64String(v.data);
+      const data = Bytes.fromBase64String(v.data).toUint8Array();
       if (
         !rows[k.split("/images/")[0]]?.photos.some(
           (p: { id: string; size: number }) =>
-            p.id == k.split("/").pop() &&
-            p.size == v.data.toUint8Array().length,
+            p.id == k.split("/").pop() && p.size == data.length,
         ) ||
-        v.data.toUint8Array().length > 250000
+        data.length > 250000
       )
         throw invalid();
     } else if (k.includes("/items/")) {
@@ -688,38 +695,75 @@ export async function restore(file: File, password: string) {
         v.kind == "Komentar" && rows[k.replace(/[^/]+$/, "") + v.parent];
       if (parent) v.category = parent.category;
     }
-    if (/^children\/[\w-]+$/.test(k) && v.avatar) {
-      v.avatar = Bytes.fromBase64String(v.avatar);
-      if (v.avatar.toUint8Array().length > 32000) throw invalid();
+    if (/^children\/[\w-]+$/.test(k)) {
+      if (
+        v.avatar &&
+        Bytes.fromBase64String(v.avatar).toUint8Array().length > 32000
+      )
+        throw invalid();
+      delete v.deleting;
     }
-    if (/^children\/[\w-]+$/.test(k)) delete v.deleting;
-    if (!(await read(k))) missing[k] = v;
   }
-  if (!Object.keys(missing).length) {
-    alert("Vsi dokumenti že obstajajo.");
+  const current = await snapshot(false);
+  for (const [k, v] of Object.entries(current))
+    if (k.includes("/items/")) v.audience ??= "Družina";
+  // Slike izbrisanih zapisov ostanejo v bazi, zato preverimo vsako posebej.
+  const stored = new Set<string>();
+  for (const k of Object.keys(rows))
+    if (k.includes("/images/") && (await read(k))) stored.add(k);
+  return { rows: rows as Rows, ...compare(rows, current, stored) };
+}
+/** Zapiše potrjene razlike iz kopije. */
+export async function applyBackup(
+  rows: Rows,
+  changes: Change[],
+  uid: string,
+  by: string,
+) {
+  requireConnection();
+  const writes: Rows = {};
+  const update = new Set<string>();
+  const remove: string[] = [];
+  for (const c of changes) {
+    if (c.action == "add" || c.fields.length) writes[c.key] = revive(c.key);
+    if (c.action == "update") update.add(c.key);
+    for (const k of c.images) writes[k] = revive(k);
+    remove.push(...c.orphans);
+    // Ponovno dodan zapis ne sme hkrati ostati v košu.
+    if (c.action == "add" && c.key.includes("/items/"))
+      remove.push(trashPath(c.key));
+  }
+  function revive(k: string) {
+    const v = { ...rows[k] };
+    if (k.includes("/images/")) v.data = Bytes.fromBase64String(v.data);
+    else if (v.avatar) v.avatar = Bytes.fromBase64String(v.avatar);
+    return v;
+  }
+  const merge = (k: string, now: DocumentData) =>
+    overwrite(k, writes[k], now, (old: Item) => revise(old, uid, by));
+  if (!db) {
+    for (const k of Object.keys(writes))
+      if (!memory[k]) memory[k] = writes[k];
+      else if (update.has(k)) memory[k] = merge(k, memory[k]);
+    for (const k of remove) delete memory[k];
     return;
   }
-  if (
-    confirm(
-      "Dodaj manjkajoče dokumente (" +
-        Object.keys(missing).length +
-        ")? Obstoječi bodo ostali nespremenjeni.",
-    )
-  ) {
-    if (!db) return save(missing);
-    const store = db;
-    for (const group of restoreGroups(missing)) {
-      await runTransaction(store, async (tx) => {
-        const docs = await Promise.all(
-          group.map(([k]) => tx.get(doc(store, k))),
-        );
-        docs.forEach((d, j) => {
-          if (!d.exists())
-            tx.set(d.ref, { ...group[j][1], updated: serverTimestamp() });
-        });
+  const store = db;
+  for (const group of restoreGroups(writes)) {
+    await runTransaction(store, async (tx) => {
+      const docs = await Promise.all(group.map(([k]) => tx.get(doc(store, k))));
+      docs.forEach((d, j) => {
+        const [k, v] = group[j];
+        const next = !d.exists()
+          ? v
+          : update.has(k)
+            ? merge(k, d.data())
+            : undefined;
+        if (next) tx.set(d.ref, { ...next, updated: serverTimestamp() });
       });
-    }
+    });
   }
+  for (const k of remove) await deleteDoc(doc(store, k));
 }
 
 export type Preferences = {

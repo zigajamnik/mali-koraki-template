@@ -1354,7 +1354,6 @@ export function Diary({
             initial={draft.item}
             previous={draft.previous}
             goals={goals}
-            advanced={preferences.advanced}
             {...{ admin, busy, message }}
             filling={fills(draft.previous)}
             proposing={proposer && !draft.previous}

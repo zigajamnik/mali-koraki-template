@@ -35,7 +35,6 @@ export function EntryForm({
   previous,
   options,
   goals,
-  advanced,
   busy,
   message,
   admin,
@@ -56,7 +55,6 @@ export function EntryForm({
   previous?: Item;
   options: Options;
   goals: [string, Item][];
-  advanced: boolean;
   busy: boolean;
   message: string;
   /** Vidnost posameznega zapisa lahko spremeni samo administrator. */
@@ -319,7 +317,7 @@ export function EntryForm({
               milestones={draft.milestones ?? {}}
               onChange={(milestones) => change({ milestones })}
             />
-            <details open={advanced}>
+            <details>
               <summary>Rok in stanje · {draft.status}</summary>
               {field("end", "Rok", "date")}
               <Select
@@ -392,7 +390,7 @@ export function EntryForm({
               </>
             )}
             {!proposing && (
-              <details open={advanced}>
+              <details>
                 <summary>
                   Več podatkov
                   {draft.kind == "Zapis" &&

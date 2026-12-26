@@ -101,14 +101,6 @@ export function DisplaySettings({
               }))}
             />
           </label>
-          <label className="wide">
-            <input
-              type="checkbox"
-              checked={preferences.advanced}
-              onChange={(e) => change({ advanced: e.target.checked })}
-            />
-            V obrazcu vedno odpri dodatna polja
-          </label>
           <div className="wide">
             <button className="primary" disabled={busy}>
               Shrani prikaz
