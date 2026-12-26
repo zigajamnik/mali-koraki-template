@@ -81,7 +81,7 @@ Ponovno zaženi `npm run dev`. Prijavi se z istim naslovom in v Nastavitvah prev
 1. V Nastavitvah najprej shranite kategorije in največjo velikost fotografije. S tem nastane settings/main, ki ga zahtevajo pravila za slike. Dodajte izmišljena otroka. Pri uporabnikih vnesite ime, naslov, odnos, vlogo in označite en profil. Povabilo pomeni vpis med dovoljene naslove. Po shranjevanju izberite Odpri v e-pošti in potrdite pošiljanje. Za ponovno vabilo kliknite Pripravi vabilo.
 2. V ločenih brskalnikih preverite prijavo administratorja, bralca, urednika in nepovabljenega. Preverite drugi profil, tuje zapise, odvzem pravic in odjavo. Za samodejni preizkus demonstracije brez .env.local zaženite npx playwright install chromium in ob aktivnem razvojnem strežniku na vratih 5173 še node tests/browser.mjs.
 3. V Firestore → Usage spremljajte dnevne operacije, velikost in prenos. [Omejitve](https://firebase.google.com/docs/firestore/quotas) so 1 GiB, dnevno 50.000 branj, 20.000 zapisov in 20.000 izbrisov ter 10 GiB izhodnega prenosa mesečno. Ocena v aplikaciji izpušča indekse. Pregled prostora in kopija bereta vse profile, kopija tudi slike.
-4. Nastavitve → Podatki → izberite dolgo enkratno geslo in prenesite ZIP. Geslo hranite ločeno. Preverite prenos. Ob obnovi vnesite isto geslo in izberite datoteko ter Primerjaj s trenutnim stanjem. Preglejte razlike in potrdite izbrane. Obnova nič ne briše. Dostopov kopija ne prenaša.
+4. Nastavitve → Podatki → izberite dolgo enkratno geslo in prenesite ZIP. Geslo hranite ločeno. Preverite prenos. Ob obnovi izberite datoteko, vnesite isto geslo, preglejte primerjavo in potrdite izbrano. Obnova nič ne briše. Dostopov kopija ne prenaša.
 
 ### Uvoz iz Google koledarja (neobvezno)
 

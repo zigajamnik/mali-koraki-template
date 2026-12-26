@@ -79,6 +79,9 @@ const labels: Record<string, string> = {
 /** Te vrednosti nastajajo same in niso vsebina, ki bi jo primerjali. */
 const ignored = ["updated", "history", "reactions", "reactedAt", "deleting"];
 
+/** Pri novem dokumentu teh polj ne kažemo, ker uporabniku nič ne povedo. */
+const internal = ["uid", "created", "kind", "source", "marked"];
+
 const empty = (v: unknown) =>
   v === undefined ||
   v === "" ||
@@ -107,8 +110,11 @@ function show(field: string, v: any, names: Record<string, string>): string {
   if (field == "milestones") return Object.keys(v).length + " mejnikov";
   if (field == "categories") return v.map((c: Row) => c.name).join(", ");
   if (field == "category") return names[v] ?? v;
+  if (field == "parent") return names[v] ?? v;
   const text = Array.isArray(v) ? v.join(", ") : String(v);
-  return text.length > 120 ? text.slice(0, 120) + " …" : text;
+  const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
+  if (day) return +day[3] + ". " + +day[2] + ". " + day[1];
+  return text.length > 600 ? text.slice(0, 600) + " …" : text;
 }
 
 const kindOf = (key: string, row: Row) =>
@@ -127,11 +133,18 @@ export function compare(
   for (const rows of [current, backup])
     for (const c of rows["settings/main"]?.categories ?? [])
       names[c.id ?? c.name] = c.name;
+  for (const rows of [current, backup])
+    for (const [key, row] of Object.entries(rows))
+      if (key.includes("/items/")) names[key.split("/").pop()!] = row.title;
   const title = (key: string, row: Row) => {
     if (key == "settings/main") return "Kategorije in velikost slik";
     if (!key.includes("/items/")) return String(row.name);
     const child = key.split("/items/")[0];
-    return [(backup[child] ?? current[child])?.name, row.date, row.title]
+    return [
+      (backup[child] ?? current[child])?.name,
+      show("date", row.date, names),
+      row.title,
+    ]
       .filter(Boolean)
       .join(" · ");
   };
@@ -153,7 +166,14 @@ export function compare(
             now: show(f, now[f], names),
             next: show(f, next[f], names),
           }))
-      : [];
+      : Object.keys(next)
+          .filter((f) => !ignored.includes(f) && !internal.includes(f))
+          .filter((f) => !empty(next[f]) && next[f] !== 0)
+          .map((f) => ({
+            label: labels[f] ?? f,
+            now: "—",
+            next: show(f, next[f], names),
+          }));
     if (now && !fields.length && !images.length) continue;
     changes.push({
       key,

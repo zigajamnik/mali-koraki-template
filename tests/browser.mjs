@@ -136,21 +136,43 @@ try {
   const compare = async () => {
     await click("Nastavitve");
     await tab("Podatki");
-    await pass();
     await zip.setInputFiles(".local/demo.zip");
-    await click("Primerjaj s trenutnim stanjem");
+    await p.getByLabel("Geslo kopije").fill("test-geslo-12345");
+    await click("Primerjaj");
     // Odšifriranje arhiva lahko traja dlje od privzetega roka.
-    await p.locator(".restore").waitFor({ timeout: 20000 });
+    await p.locator(".compare").waitFor({ timeout: 20000 });
   };
   await compare();
-  await p.locator(".restore li", { hasText: "Poskus" }).first().waitFor();
-  p.once("dialog", (d) => d.accept());
-  await p.getByRole("button", { name: /Potrdi izbrano/ }).click();
-  await p.locator(".restore").waitFor({ state: "hidden" });
+  await p.locator(".compare li", { hasText: "Poskus" }).first().waitFor();
+  await p.screenshot({ path: ".local/compare-add.png" });
+  await p.getByRole("button", { name: /Obnovi izbrano/ }).click();
+  await click("Potrdi obnovo");
+  await p.getByText("Obnova je končana").waitFor();
+  await p.getByRole("button", { name: "Zapri" }).last().click();
   await click("Dnevnik");
   await p.getByText("Poskus", { exact: true }).waitFor();
   await compare();
-  await p.getByText("Vse iz kopije je že enako v bazi.").waitFor();
+  await p.getByText("Vse iz kopije je že enako v aplikaciji.").waitFor();
+  await p.getByRole("button", { name: "Zapri" }).last().click();
+  // Spremenjen zapis pokaže stanje prej in potem, na računalniku in telefonu.
+  await click("Dnevnik");
+  await p.getByText("Poskus", { exact: true }).first().click();
+  await p
+    .getByText("Uredi", { exact: true })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await p.getByLabel("Naslov", { exact: true }).fill("Poskus popravljen");
+  await click("Shrani");
+  await p.locator(".overlay").waitFor({ state: "hidden" });
+  await compare();
+  await p.locator(".compare td", { hasText: "Poskus popravljen" }).waitFor();
+  for (const width of [390, 1366]) {
+    await p.setViewportSize({ width, height: 850 });
+    await p.waitForTimeout(500);
+    await p.screenshot({ path: ".local/compare-" + width + ".png" });
+  }
+  await p.getByRole("button", { name: "Prekliči" }).click();
   await tab("Osebe");
   await p.locator("summary", { hasText: "Nova oseba" }).click();
   const person = p

@@ -1,22 +1,20 @@
 import { useState } from "react";
+import { Upload } from "lucide-react";
 import * as api from "../../service";
 import { Storage } from "../../components/Storage";
-import { RestorePreview } from "../../components/RestorePreview";
+import { RestoreModal } from "../../components/RestoreModal";
 import type { SettingsProps } from "../SettingsPage";
-
-type Loaded = Awaited<ReturnType<typeof api.compareBackup>>;
 
 export function BackupSettings({ busy, act, me, uid }: SettingsProps) {
   const [password, setPassword] = useState("");
   const [file, setFile] = useState<File>();
-  const [loaded, setLoaded] = useState<Loaded>();
   const last = Number(localStorage.getItem("backup-date"));
   const ready = password.length >= 12 && !busy;
-  const run = (task: () => Promise<unknown>, done?: string) =>
+  const run = (task: () => Promise<unknown>) =>
     act(async () => {
       await task();
       setPassword("");
-    }, done);
+    });
   return (
     <>
       <article>
@@ -57,46 +55,32 @@ export function BackupSettings({ busy, act, me, uid }: SettingsProps) {
               Prenesi ZIP
             </button>
           </div>
-          <label>
-            Obnovi iz ZIP
-            <input
-              type="file"
-              accept=".zip"
-              disabled={busy}
-              onChange={(e) => {
-                setFile(e.target.files?.[0]);
-                setLoaded(undefined);
-              }}
-            />
-            <small>
-              Najprej se pokažejo razlike. Brez potrditve se nič ne spremeni.
-            </small>
-          </label>
-          <div>
-            <button
-              disabled={!ready || !file}
-              onClick={() =>
-                run(async () => {
-                  setLoaded(undefined);
-                  setLoaded(await api.compareBackup(file!, password));
-                }, "Primerjava je pripravljena")
-              }
-            >
-              Primerjaj s trenutnim stanjem
-            </button>
-          </div>
         </div>
-        {loaded && (
-          <RestorePreview
-            {...loaded}
-            busy={busy}
-            cancel={() => setLoaded(undefined)}
-            apply={(changes) =>
-              act(async () => {
-                await api.applyBackup(loaded.rows, changes, uid, me.name);
-                setLoaded(undefined);
-              }, "Končano. Za prikaz vseh sprememb osvežite stran.")
-            }
+        <h3>Obnova</h3>
+        <label className="drop">
+          <Upload />
+          <span>
+            <b>Naloži varnostno kopijo</b>
+            <small>
+              Izberite datoteko ZIP. Pred zapisom vidite primerjavo.
+            </small>
+          </span>
+          <input
+            type="file"
+            accept=".zip"
+            aria-label="Naloži varnostno kopijo"
+            disabled={busy}
+            onChange={(e) => {
+              setFile(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+        </label>
+        {file && (
+          <RestoreModal
+            {...{ file, uid, busy, act }}
+            by={me.name}
+            close={() => setFile(undefined)}
           />
         )}
       </article>

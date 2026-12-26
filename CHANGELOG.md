@@ -1,5 +1,9 @@
 # Spremembe
 
+## 0.11.0
+
+- Obnova iz ZIP poteka v enem oknu s primerjavo prej in potem.
+
 ## 0.10.0
 
 Pravila Firestore posodobite pred aplikacijo.
