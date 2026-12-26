@@ -336,6 +336,22 @@ test("administrator can overwrite an entry from a backup", async () => {
   await assertSucceeds(setDoc(doc(admin, path), stamped(next)));
 });
 
+test("only the administrator sets the form default for a person", async () => {
+  const data = {
+    name: "reader",
+    role: "Bralec",
+    children: ["k"],
+    active: true,
+    advanced: true,
+  };
+  const target = "allowedUsers/reader@example.test";
+  await assertSucceeds(setDoc(doc(admin, target), stamped(data)));
+  await assertFails(setDoc(doc(reader, target), stamped(data)));
+  await assertFails(
+    setDoc(doc(admin, target), stamped({ ...data, advanced: "da" })),
+  );
+});
+
 test("limited members see only shared entries and no foreign photos", async () => {
   const photos = [{ id: "p", size: 100, mime: "image/webp" }];
   await seedItem(item("editor", { photos }));

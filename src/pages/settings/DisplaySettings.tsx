@@ -101,6 +101,16 @@ export function DisplaySettings({
               }))}
             />
           </label>
+          <label className="wide">
+            <input
+              type="checkbox"
+              disabled={me.advanced !== undefined}
+              checked={me.advanced ?? preferences.advanced}
+              onChange={(e) => change({ advanced: e.target.checked })}
+            />
+            V obrazcu vedno odpri dodatna polja
+            {me.advanced !== undefined && <small>Določil administrator.</small>}
+          </label>
           <div className="wide">
             <button className="primary" disabled={busy}>
               Shrani prikaz

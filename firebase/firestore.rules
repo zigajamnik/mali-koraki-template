@@ -13,7 +13,7 @@ service cloud.firestore {
  allow get: if (google() && id==email()) || admin();
  allow list: if admin();
  allow delete: if admin() && id!=email();
- allow create,update: if admin() && id!=email() && incoming().keys().hasOnly(['role','name','relation','children','active','updated','family','photos','categories','propose','record']) && incoming().get('propose',false) is bool && incoming().get('record',false) is bool && incoming().get('categories',[]) is list && incoming().get('family',true) is bool && incoming().get('photos',true) is bool && incoming().role in ['Administrator','Urednik','Bralec','Izvajalec'] && incoming().children is list && incoming().active is bool && incoming().name is string;
+ allow create,update: if admin() && id!=email() && incoming().keys().hasOnly(['role','name','relation','children','active','updated','family','photos','categories','propose','record','advanced']) && incoming().get('advanced',false) is bool && incoming().get('propose',false) is bool && incoming().get('record',false) is bool && incoming().get('categories',[]) is list && incoming().get('family',true) is bool && incoming().get('photos',true) is bool && incoming().role in ['Administrator','Urednik','Bralec','Izvajalec'] && incoming().children is list && incoming().active is bool && incoming().name is string;
  }
  match /personal/{uid} {
  allow get: if active() && uid==request.auth.uid;

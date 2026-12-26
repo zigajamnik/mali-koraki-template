@@ -16,6 +16,8 @@ export type Person = {
   propose?: boolean;
   /** Izvajalec lahko sam dodaja nove zapise, vezane nanj. */
   record?: boolean;
+  /** Dodatna polja v obrazcu. Če ni nastavljeno, odloči oseba sama. */
+  advanced?: boolean;
 };
 /** Predlagan termin, ki še čaka na odločitev administratorja. */
 export const isProposal = (x: Item) =>

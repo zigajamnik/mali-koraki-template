@@ -1,5 +1,11 @@
 # Spremembe
 
+## 0.10.0
+
+Pravila Firestore posodobite pred aplikacijo.
+
+- Administrator lahko za vsako osebo določi, ali je »Več podatkov« odprt ali zložen. Brez te izbire odloči oseba sama v »Moj račun«.
+
 ## 0.9.1
 
 - »Več podatkov« je v obrazcu vedno zložen. Nastavitev za samodejno odpiranje je odstranjena.

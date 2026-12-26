@@ -74,6 +74,9 @@ export function PeopleSettings({
             ...(!everything && { categories }),
             ...(guest && data.has("propose") && { propose: true }),
             ...(guest && data.has("record") && { record: true }),
+            ...(data.get("advanced") && {
+              advanced: data.get("advanced") == "open",
+            }),
             family: data.has("family"),
             photos: data.has("photos"),
           },
@@ -215,6 +218,23 @@ export function PeopleSettings({
             {check("active", "Dostop je omogočen", person?.active ?? true)}
           </div>
         </fieldset>
+        <label className="wide">
+          Dodatna polja v obrazcu (»Več podatkov«)
+          <select
+            name="advanced"
+            defaultValue={
+              person?.advanced === undefined
+                ? ""
+                : person.advanced
+                  ? "open"
+                  : "closed"
+            }
+          >
+            <option value="">Po izbiri osebe</option>
+            <option value="open">Vedno odprta</option>
+            <option value="closed">Vedno zložena</option>
+          </select>
+        </label>
         <div className="wide actions">
           <button className="primary" disabled={busy}>
             {id ? "Shrani" : "Dodaj osebo"}
